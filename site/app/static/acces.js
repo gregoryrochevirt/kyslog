@@ -156,7 +156,7 @@ function ecranConnexion(hote, etat, { ancre = '', expiree = false, surConnecte }
   const form = $('#f-cnx', hote);
   if (!form) { const k = $('#cx-oidc', hote); if (k) k.focus(); return; }
   const u = $('#cx-u', form), p = $('#cx-p', form), ct = $('#cx-t', form), err = $('#cx-err', form);
-  setTimeout(() => u.focus(), 30);
+  focusDiffere(u, hote);
   form.addEventListener('input', () => { err.textContent = ''; });
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -184,6 +184,15 @@ function ecranConnexion(hote, etat, { ancre = '', expiree = false, surConnecte }
 /* ================================================================== assistant de compte local (TOTP obligatoire)
    mode 'installation' : premier démarrage, 3 étapes (code d'installation -> application TOTP -> compte) ;
    mode 'ajout' : admin connecté, pas de code (2 étapes). surFin(moi) une fois le compte créé. */
+/* focus initial différé (après le rendu) : jamais s'il y a déjà un champ actif dans la zone, sinon la frappe
+   en cours (ou un remplissage automatique) partirait dans un autre champ */
+function focusDiffere(el, zone) {
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (el.isConnected && (!a || a === document.body || !zone.contains(a))) el.focus();
+  }, 30);
+}
+
 function assistantCompte(zone, { mode, surFin }) {
   const install = mode === 'installation';
   const etapes = (install ? ['wiz.e_code', 'wiz.e_totp', 'wiz.e_admin'] : ['wiz.e_totp', 'wiz.e_local']).map(k => t(k));
@@ -193,13 +202,13 @@ function assistantCompte(zone, { mode, surFin }) {
   zone.innerHTML = `<div class="wiz"><ol class="wiz-etapes"></ol><div class="wiz-main"></div></div>`;
   const liste = $('.wiz-etapes', zone), main = $('.wiz-main', zone);
 
-  function cadre(titre, lead, corps) {
+  function cadre(titre, lead, corps, cible) {
     liste.innerHTML = etapes.map((lib, i) => `<li class="wiz-etape${i === n ? ' cur' : i < n ? ' fait' : ''}"${i === n ? ' aria-current="step"' : ''}>
       <span class="n">${i < n ? ICA.coche : i + 1}</span><span class="t">${esc(lib)}</span></li>`).join('');
     main.innerHTML = `<h3>${esc(titre)}</h3>${lead ? `<p class="wiz-lead">${esc(lead)}</p>` : ''}`;
     main.insertAdjacentHTML('beforeend', corps);
-    const f = $('input:not([disabled]):not([type="hidden"])', main) || $('button[type="submit"]', main);
-    if (f) setTimeout(() => f.focus(), 30);
+    const f = (cible && $(cible, main)) || $('input:not([disabled]):not([type="hidden"])', main) || $('button[type="submit"]', main);
+    if (f) focusDiffere(f, main);
   }
 
   function etapeCode() {
@@ -284,10 +293,9 @@ function assistantCompte(zone, { mode, surFin }) {
           <button class="btn btn-ghost" type="button" id="w-retour">${esc(t('wiz.revoir_qr'))}</button>
           <button class="btn btn-primary" type="submit">${ICA.bouclier}${esc(t(install ? 'wiz.creer_entrer' : 'wiz.creer'))}</button>
         </div>
-      </form>`);
+      </form>`, install ? '#w-p' : null);
     const f = $('#w-f-compte', main);
     const u = $('#w-u', f), ct = $('#w-t', f), p = $('#w-p', f), p2 = $('#w-p2', f), err = $('#w-err', f);
-    if (install) setTimeout(() => p.focus(), 40);
     p.addEventListener('input', () => {
       const l = p.value.length;
       $('#w-p-aide', f).textContent = l === 0 ? t('wiz.mdp_min') : l < 12 ? t('wiz.mdp_compte', { n: l }) : t('wiz.mdp_ok', { n: l });

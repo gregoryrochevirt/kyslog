@@ -5,6 +5,7 @@ import time
 import pytest
 
 os.environ["KYSLOG_CLE_PASSERELLE"] = "cle-test"
+os.environ["KYSLOG_DEPOT_MAJ"] = ""
 
 
 def libre(kind):
@@ -127,3 +128,27 @@ def test_traductions_completes():
     assert traduire("aucun groupe AD autorisé pour kyslog (gg-a, gg-b)", "en") == \
         "no Active Directory group allowed for kyslog (gg-a, gg-b)"
     assert not manquants, manquants
+
+
+def test_a_propos(client):
+    j = client.get("/api/a-propos").json()
+    assert j["nom"] == "kyslog" and j["auteurs"] == ["Gregory Roche", "Claude Code"] and j["maj"]["active"] is False
+    assert client.post("/api/maj/verifier", headers={"X-Requested-With": "kyslog"}).json()["actuelle"] == j["version"]
+
+
+def test_maj_github(monkeypatch):
+    import asyncio
+    import httpx
+    from app import maj
+
+    def faux(req):
+        assert req.url.path == "/repos/o/r/releases/latest"
+        return httpx.Response(200, json={"tag_name": "v1.10.0", "html_url": "https://github.com/o/r/releases/tag/v1.10.0",
+                                         "body": "notes", "published_at": "2026-12-20T12:00:00Z"})
+    vrai = httpx.AsyncClient
+    monkeypatch.setattr(maj.httpx, "AsyncClient", lambda **k: vrai(transport=httpx.MockTransport(faux), **k))
+    m = maj.Maj("1.9.2", "o/r")
+    r = asyncio.run(m.verifier())
+    assert r["maj_disponible"] is True and r["derniere"] == "1.10.0" and r["erreur"] is None
+    assert asyncio.run(maj.Maj("1.10.0", "o/r").verifier())["maj_disponible"] is False
+    assert maj.Maj("1.0", "pas un dépôt").depot == ""

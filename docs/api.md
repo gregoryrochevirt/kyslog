@@ -39,6 +39,14 @@ clock, local0..local7.
 | PUT | `/api/reglages` | corps partiel `{retention_jours: 1..3650, langue: fr\|en}` -> objet réglages (admin) |
 | GET | `/api/export.csv` | mêmes filtres que `/api/messages`, `limite` jusqu'à 100000, CSV `;` UTF-8 BOM |
 
+## À propos et mises à jour (v1.3)
+| Méthode | Route | Rôle |
+|---|---|---|
+| GET | `/api/a-propos` | `{nom, version, auteurs[], licence ("AGPL-3.0-or-later"), depot, url_depot, url_releases, commande_maj, maj: objet maj}` (tout rôle) |
+| GET | `/api/maj` | `{actuelle, active, derniere, maj_disponible, url, notes, publiee, verifie, erreur}` : dernière release GitHub de `KYSLOG_DEPOT_MAJ` (défaut `gregoryrochevirt/kyslog`, vide = `active:false`), contrôlée au démarrage puis toutes les 6 h ; `erreur` = motif si GitHub injoignable |
+| POST | `/api/maj/verifier` | (admin) contrôle immédiat -> objet maj |
+kyslog ne se met pas à jour seul : l'interface affiche `commande_maj` (à lancer à la racine du dépôt cloné).
+
 ## Accès (connexion, premier démarrage, Keycloak, Active Directory)
 | Méthode | Route | Public | Rôle |
 |---|---|---|---|

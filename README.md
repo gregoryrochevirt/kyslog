@@ -1,10 +1,30 @@
 # kyslog — self-hosted syslog server with a web UI
 
+> **Artificial intelligence is amazing — don't trust it.**
+> kyslog was written with the help of an AI: for all its talents, it sometimes gets things wrong, exactly like
+> humans do. Check your backups 😊
+>
+> *L'intelligence artificielle est formidable, ne lui faites pas confiance.*
+> *kyslog a été écrit avec l'aide d'une IA : malgré tous ses talents, elle se trompe parfois, exactement comme les
+> humains. Vérifiez vos sauvegardes 😊*
+
 kyslog **receives** syslog from your network devices and servers (UDP and TCP), **stores** it in SQLite with a
 full-text index, and lets you **search** it, follow it **live**, and watch **statistics** and the state of every
 **source** — from a dark, NSX/Clarity-style web interface in **English or French** (chosen in *Settings*).
 
-Authors: Gregory Roche and Claude Code.
+Authors: Gregory Roche and Claude Code. License: [AGPL-3.0-or-later](LICENSE).
+
+## Screenshots
+
+| Dashboard | Search (detail panel) |
+|---|---|
+| ![Dashboard](docs/captures/dashboard.png) | ![Search](docs/captures/search.png) |
+| **Live** | **Sources** |
+| ![Live](docs/captures/live.png) | ![Sources](docs/captures/sources.png) |
+| **Settings › Access** (Keycloak, Active Directory, local accounts) | **Sign-in** |
+| ![Settings › Access](docs/captures/settings-access.png) | ![Sign-in](docs/captures/login.png) |
+| **About** (update available) | **About** (up to date) |
+| ![About](docs/captures/about.png) | ![About, up to date](docs/captures/about-up-to-date.png) |
 
 ## Features
 
@@ -29,6 +49,12 @@ Authors: Gregory Roche and Claude Code.
   returned by the API, parameterised SQL only.
 - Measured: ~6 000 messages/s insert, full-text search ≈ 20 ms on 200 000 messages, ~40 MB RAM.
 
+## Updates
+
+kyslog checks the latest GitHub release of `KYSLOG_DEPOT_MAJ` (default `gregoryrochevirt/kyslog`; empty disables
+it) at start-up and every 6 hours; *About kyslog* (user menu) shows the result and the update command. To update:
+`git pull && ./deploiement/installer.sh` from the cloned repository.
+
 ## Install (Docker Compose v2)
 
 ```sh
@@ -51,6 +77,7 @@ Settings (`deploiement/.env`):
 | `KYSLOG_DONNEES` | `./donnees` | data folder (SQLite database, `secrets/`) |
 | `KYSLOG_RETENTION_JOURS` | `30` | initial retention (then changed in the UI) |
 | `KYSLOG_LANGUE` | `en` | initial UI language, `en` or `fr` (then changed in *Settings*) |
+| `KYSLOG_DEPOT_MAJ` | `gregoryrochevirt/kyslog` | GitHub `owner/repo` checked for updates (empty = no check) |
 | `KYSLOG_CLE_PASSERELLE` | empty | secret header value of an SSO reverse proxy (empty = disabled) |
 
 Put a TLS reverse proxy in front for access outside your LAN (the session cookie is `Secure` only over https).
@@ -74,3 +101,11 @@ KYSLOG_DONNEES=/tmp/kyslog KYSLOG_PORT_UDP=5514 KYSLOG_PORT_TCP=5514 .venv/bin/u
 - `site/app/analyse.py` frame parser · `base.py` SQLite/FTS5 · `reception.py` UDP/TCP listeners, batch writer, live
   fan-out · `acces.py` authentication · `main.py` API · `static/` web UI.
 - API contract: [`docs/api.md`](docs/api.md) (French).
+
+## License
+
+Copyright (C) 2026 Gregory Roche. kyslog is free software: you can redistribute it and/or modify it under the terms
+of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; see [LICENSE](LICENSE). If you run a modified version for users over a network, the AGPL requires you to
+offer them its source code.

@@ -10,6 +10,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 os.environ["KYSLOG_CLE_PASSERELLE"] = "cle-test"
+os.environ["KYSLOG_DEPOT_MAJ"] = ""
 os.environ["KYSLOG_LANGUE"] = "fr"
 XRW = {"X-Requested-With": "kyslog"}
 

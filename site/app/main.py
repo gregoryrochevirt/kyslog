@@ -26,9 +26,10 @@ from fastapi.staticfiles import StaticFiles
 from .acces import COOKIE, DUREE_MAX, Acces, Refus
 from .analyse import FUSEAU, facilite_num
 from .langue import LANGUES, traduire
+from .maj import Maj
 from .base import COLONNES, Base, Filtres, iso, ligne_vers_dict
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 CLE = os.environ.get("KYSLOG_CLE_PASSERELLE", "")
 SANS_CLE = os.environ.get("KYSLOG_SANS_CLE", "") == "1"          # développement local uniquement
 DONNEES = Path(os.environ.get("KYSLOG_DONNEES", "/data"))
@@ -37,6 +38,7 @@ PORT_TCP = int(os.environ.get("KYSLOG_PORT_TCP", "5514"))
 PORT_PUBLIE = os.environ.get("KYSLOG_PORT_PUBLIE", "514")          # port annoncé dans l'UI (côté hôte)
 ADRESSE = os.environ.get("KYSLOG_ADRESSE_ANNONCEE", "")             # IP/nom à configurer sur les équipements (UI)
 LANGUE_DEFAUT = os.environ.get("KYSLOG_LANGUE", "en") if os.environ.get("KYSLOG_LANGUE", "en") in LANGUES else "en"
+DEPOT_MAJ = os.environ.get("KYSLOG_DEPOT_MAJ", "gregoryrochevirt/kyslog")   # vide = pas de vérification
 RETENTION_DEFAUT = int(os.environ.get("KYSLOG_RETENTION_JOURS", "30"))
 STATIQUE = Path(__file__).parent / "static"
 
@@ -65,8 +67,11 @@ async def cycle(app: FastAPI):
     app.state.reception = Reception(app.state.base)
     await app.state.reception.demarrer("0.0.0.0", PORT_UDP, PORT_TCP)
     tache = asyncio.create_task(_retention(app))
+    app.state.maj = Maj(VERSION, DEPOT_MAJ)
+    tache_maj = asyncio.create_task(app.state.maj.boucle())
     yield
     tache.cancel()
+    tache_maj.cancel()
     await app.state.reception.arreter()
     app.state.base.fermer()
 
@@ -189,6 +194,22 @@ async def sante():
 @app.get("/api/moi")
 async def moi(request: Request):
     return request.state.identite.dict()
+
+
+# --- à propos, mises à jour ---
+@app.get("/api/a-propos")
+async def a_propos():
+    return {**app.state.maj.a_propos(), "maj": app.state.maj.resume()}
+
+
+@app.get("/api/maj")
+async def maj():
+    return app.state.maj.resume()
+
+
+@app.post("/api/maj/verifier")
+async def maj_verifier():
+    return await app.state.maj.verifier()
 
 
 # --- accès : connexion, premier démarrage, Keycloak, Active Directory ---

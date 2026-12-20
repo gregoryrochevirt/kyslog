@@ -88,7 +88,7 @@ function majUtilisateur(moi) {
   $('#tb-nom').textContent = nom;
   $('#tb-role').textContent = role;
   $('#tb-avatar').textContent = nom.replace(/^.*\\/, '').replace(/@.*/, '').slice(0, 1).toUpperCase() || '?';
-  $('#tb-user').title = t('menu.connecte', { u: nom + (role ? ' · ' + role : '') });
+  $('#tb-user').dataset.titre = $('#tb-user').title = t('menu.connecte', { u: nom + (role ? ' · ' + role : '') });
   document.body.classList.toggle('role-lecture', !estAdmin());
   $('#nav-admin').hidden = !estAdmin();
   const source = moi && moi.source;
@@ -97,9 +97,12 @@ function majUtilisateur(moi) {
       <span class="mu-ident"><b>${esc(nom)}</b><span>${esc(role)}${source ? ' · ' + esc(SOURCES_ACCES.includes(source) ? t(`source.${source}`) : source) : ''}</span></span></div>
     <div class="mu-langue"><label for="mu-langue">Langue / Language</label>
       <select class="input" id="mu-langue"${estAdmin() ? '' : ` disabled title="${esc(t('langue.note_lecture'))}"`}>${LANGUES.map(l => `<option value="${l.code}"${l.code === LANGUE ? ' selected' : ''}>${esc(l.nom)}</option>`).join('')}</select></div>
+    <button type="button" class="mu-item mu-maj" role="menuitem" id="mu-maj" data-act="apropos" hidden><span class="pastille-maj"></span><span class="mu-maj-txt"></span></button>
+    <button type="button" class="mu-item" role="menuitem" data-act="apropos"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></svg>${esc(t('apropos.menu'))}</button>
     ${source === 'passerelle' || source === 'dev'
       ? `<div class="mu-note">${esc(t(source === 'passerelle' ? 'menu.note_passerelle' : 'menu.note_dev'))}</div>`
       : `<button type="button" class="mu-item" role="menuitem" data-act="deconnexion"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 16l-4-4 4-4M6 12h10"/></svg>${esc(t('menu.deconnexion'))}</button>`}`;
+  signalMaj();
 }
 
 function basculerMenu(ouvrir) {
@@ -108,7 +111,7 @@ function basculerMenu(ouvrir) {
   const ouvert = ouvrir === undefined ? menu.hidden : ouvrir;
   menu.hidden = !ouvert;
   bt.setAttribute('aria-expanded', String(ouvert));
-  if (ouvert) { const p = $('[role="menuitem"]', menu); if (p) p.focus(); }
+  if (ouvert) { const p = $('[role="menuitem"]:not([hidden])', menu); if (p) p.focus(); }
 }
 
 async function deconnecter() {
@@ -128,9 +131,11 @@ async function changerLangue(code) {
 
 function initMenu() {
   $('#tb-user').addEventListener('click', e => { e.stopPropagation(); basculerMenu(); });
+  $('#nav-maj').addEventListener('click', () => ouvrirAPropos());
   $('#menu-user').addEventListener('click', e => {
     e.stopPropagation();
     if (e.target.closest('[data-act="deconnexion"]')) deconnecter();
+    else if (e.target.closest('[data-act="apropos"]')) { basculerMenu(false); $('#tb-user').focus(); ouvrirAPropos(); }
   });
   $('#menu-user').addEventListener('change', e => {
     if (e.target.id !== 'mu-langue') return;
@@ -162,11 +167,14 @@ function entrerAppli(moi, ancre) {
     initMenu();
     window.addEventListener('hashchange', route);
     setInterval(() => { if (!document.hidden && !SESSION_EXPIREE) etatService(); }, 60000);
+    /* mises à jour : lues au démarrage puis toutes les heures (le serveur contrôle GitHub toutes les 6 h) */
+    setInterval(() => { if (!SESSION_EXPIREE && estAdmin()) chargerMaj(); }, 3600000);
   }
   if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', location.pathname + '#/tableau');
   route();
   api('/api/reglages').then(majPied).catch(() => { /* l'écran courant signale déjà l'erreur */ });
   etatService();
+  if (estAdmin()) chargerMaj();
 }
 
 /* 401 sur un appel : l'écran courant est arrêté et la connexion s'affiche ; après connexion on revient à l'ancre */

@@ -1,0 +1,42 @@
+# kyslog — déploiement autonome (Docker Compose v2). Lancer ./installer.sh, ou : cp .env.exemple .env ; docker compose up -d --build
+# Interface : http://<hôte>:${KYSLOG_PORT_HTTP} (mettre un reverse-proxy TLS devant pour un accès hors du réseau local).
+# Premier accès : assistant de premier démarrage, code d'installation affiché par ./installer.sh ou `docker logs kyslog`.
+name: kyslog
+services:
+  kyslog-init:                       # une fois : donne le dossier de données à l'utilisateur non-root du conteneur
+    image: busybox:1.37
+    command: ["sh", "-c", "mkdir -p /data && chown 1000:1000 /data && chmod 700 /data"]
+    volumes:
+    - ${KYSLOG_DONNEES:-./donnees}:/data
+    network_mode: none
+    restart: "no"
+  kyslog:
+    build: ..
+    image: kyslog:local
+    container_name: kyslog
+    restart: unless-stopped
+    depends_on:
+      kyslog-init:
+        condition: service_completed_successfully
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+      KYSLOG_LANGUE: ${KYSLOG_LANGUE:-en}
+      KYSLOG_ADRESSE_ANNONCEE: ${KYSLOG_ADRESSE_ANNONCEE:-}
+      KYSLOG_PORT_PUBLIE: ${KYSLOG_PORT_SYSLOG:-514}
+      KYSLOG_RETENTION_JOURS: ${KYSLOG_RETENTION_JOURS:-30}
+      KYSLOG_CLE_PASSERELLE: ${KYSLOG_CLE_PASSERELLE:-}
+    volumes:
+    - ${KYSLOG_DONNEES:-./donnees}:/data
+    tmpfs:
+    - /tmp:size=32m,mode=1777
+    read_only: true
+    ports:
+    - ${KYSLOG_ECOUTE_HTTP:-0.0.0.0}:${KYSLOG_PORT_HTTP:-8080}:8080
+    - ${KYSLOG_PORT_SYSLOG:-514}:5514/udp
+    - ${KYSLOG_PORT_SYSLOG:-514}:5514/tcp
+    mem_limit: 384m
+    pids_limit: 128
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true

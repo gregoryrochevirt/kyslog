@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kyslog</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="mode-plein">
+  <header class="topbar" id="topbar">
+    <a class="brand" href="#/tableau">
+      <span class="logo">LOG</span>
+      <span class="product">kyslog</span>
+    </a>
+    <span class="host-chip"><span data-i18n="barre.ecoute">listening</span> <b id="tb-ecoute">—</b></span>
+    <div class="topbar-spacer"></div>
+    <span class="tb-etat" id="tb-etat" data-i18n-title="etat.service" title="Service status"></span>
+    <div class="tb-user-zone">
+      <button type="button" class="tb-user" id="tb-user" data-i18n-title="menu.utilisateur_connecte" title="Signed-in user" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-user">
+        <span class="avatar" id="tb-avatar">?</span>
+        <span class="tb-ident"><span id="tb-nom">…</span><span class="tb-role" id="tb-role"></span></span>
+        <svg class="ico chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
+      </button>
+      <div class="menu-user" id="menu-user" role="menu" hidden></div>
+    </div>
+  </header>
+  <div id="bandeau" class="bandeau-erreur" role="alert" hidden><span class="txt" id="bandeau-txt"></span></div>
+  <div class="shell" id="shell">
+    <nav class="sidenav" id="sidenav" data-i18n-aria-label="nav.aria" aria-label="Navigation">
+      <div class="nav-group">
+        <div class="nav-group-title" data-i18n="nav.supervision">Monitoring</div>
+        <a class="nav-item" href="#/tableau" data-route="tableau"><svg class="ico ico-cyan" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7"/><rect x="13.5" y="3.5" width="7" height="7"/><rect x="3.5" y="13.5" width="7" height="7"/><rect x="13.5" y="13.5" width="7" height="7"/></svg><span data-i18n="ecran.tableau">Dashboard</span></a>
+        <a class="nav-item" href="#/sources" data-route="sources"><svg class="ico ico-green" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6.5" rx="1"/><rect x="4" y="13.5" width="16" height="6.5" rx="1"/><path d="M7.5 7.25h.01M7.5 16.75h.01M11 7.25h6M11 16.75h6"/></svg><span data-i18n="ecran.sources">Sources</span></a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title" data-i18n="ecran.journaux">Logs</div>
+        <a class="nav-item" href="#/journaux" data-route="journaux"><svg class="ico ico-orange" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/></svg><span data-i18n="nav.recherche">Search</span></a>
+        <a class="nav-item" href="#/direct" data-route="direct"><svg class="ico ico-magenta" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg><span data-i18n="ecran.direct">Live</span></a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title" data-i18n="nav.raccourcis">Shortcuts</div>
+        <a class="nav-item" href="#/journaux?periode=24h&amp;gravite_max=3" data-raccourci="erreurs"><span class="gpastille gfond-3"></span><span data-i18n="nav.erreurs">Errors 24 h</span></a>
+        <a class="nav-item" href="#/journaux?periode=24h&amp;gravite_max=4" data-raccourci="avert"><span class="gpastille gfond-4"></span><span data-i18n="nav.avert">Warnings 24 h</span></a>
+        <a class="nav-item" href="#/journaux?periode=24h&amp;facilite=auth&amp;facilite=authpriv" data-raccourci="auth"><span class="gpastille gfond-5"></span><span data-i18n="nav.auth">Authentication 24 h</span></a>
+      </div>
+      <div class="nav-group" id="nav-admin">
+        <div class="nav-group-title" data-i18n="nav.administration">Administration</div>
+        <a class="nav-item" href="#/reglages" data-route="reglages"><svg class="ico ico-violet" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span data-i18n="ecran.reglages">Settings</span></a>
+      </div>
+      <div class="nav-foot" id="nav-foot"></div>
+    </nav>
+    <main class="main"><div id="app" class="page"></div></main>
+  </div>
+  <div id="plein" class="plein"><div class="chargement plein-attente"><span class="roue"></span></div></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="/static/i18n.js"></script>
+  <script src="/static/noyau.js"></script>
+  <script src="/static/graphique.js"></script>
+  <script src="/static/ecrans.js"></script>
+  <script src="/static/acces.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

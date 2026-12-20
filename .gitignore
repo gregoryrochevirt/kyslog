@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+secrets.env
+.pytest_cache/
+deploiement/.env
+deploiement/donnees/
+.local/

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# kyslog — installation / mise à jour sur un hôte Docker (Compose v2). Usage : ./installer.sh [adresse-annoncée]
+# Crée .env (depuis .env.exemple) s'il n'existe pas, construit l'image depuis ce dépôt, démarre la stack, attend
+# le service et affiche l'URL et, au premier démarrage, le code d'installation de l'assistant.
+set -euo pipefail
+cd "$(dirname "$0")"
+command -v docker >/dev/null || { echo "Docker est requis (https://docs.docker.com/engine/install/)" >&2; exit 1; }
+docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 est requis (docker compose)" >&2; exit 1; }
+if [ ! -f .env ]; then
+  cp .env.exemple .env
+  ip="${1:-$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')}"
+  sed -i "s|^KYSLOG_ADRESSE_ANNONCEE=.*|KYSLOG_ADRESSE_ANNONCEE=${ip}|" .env
+  echo ".env créé (adresse annoncée : ${ip:-à renseigner})"
+elif [ -n "${1:-}" ]; then
+  sed -i "s|^KYSLOG_ADRESSE_ANNONCEE=.*|KYSLOG_ADRESSE_ANNONCEE=$1|" .env
+fi
+set -a; . ./.env; set +a
+docker compose up -d --build
+echo -n "démarrage"
+for _ in $(seq 1 60); do
+  etat="$(docker inspect -f '{{.State.Health.Status}}' kyslog 2>/dev/null || true)"
+  [ "$etat" = healthy ] && break
+  echo -n "."; sleep 1
+done
+echo " ${etat:-?}"
+[ "$etat" = healthy ] || { docker compose logs --tail 30 kyslog; exit 1; }
+hote="${KYSLOG_ADRESSE_ANNONCEE:-localhost}"
+echo "Interface : http://${hote}:${KYSLOG_PORT_HTTP:-8080}"
+echo "Syslog    : ${hote}:${KYSLOG_PORT_SYSLOG:-514} (UDP et TCP)"
+code="$(docker exec kyslog cat /data/secrets/code-installation 2>/dev/null || true)"
+if [ -n "$code" ]; then
+  echo "Premier démarrage — code d'installation : ${code}"
+  echo "(à saisir dans l'assistant de la page d'accueil : il crée le compte administrateur local avec TOTP)"
+fi

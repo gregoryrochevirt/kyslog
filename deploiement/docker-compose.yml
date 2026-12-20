@@ -1,4 +1,6 @@
-# kyslog — déploiement autonome (Docker Compose v2). Lancer ./installer.sh, ou : cp .env.exemple .env ; docker compose up -d --build
+# kyslog — déploiement autonome (Docker Compose v2). Lancer ./installer.sh, ou : cp .env.exemple .env ; docker compose up -d
+# Image publique ghcr.io/gregoryrochevirt/kyslog (amd64, arm64). Mise à jour : docker compose pull && docker compose up -d
+# Construire depuis les sources à la place : docker compose -f docker-compose.yml -f docker-compose.source.yml up -d --build
 # Interface : http://<hôte>:${KYSLOG_PORT_HTTP} (mettre un reverse-proxy TLS devant pour un accès hors du réseau local).
 # Premier accès : assistant de premier démarrage, code d'installation affiché par ./installer.sh ou `docker logs kyslog`.
 name: kyslog
@@ -11,8 +13,7 @@ services:
     network_mode: none
     restart: "no"
   kyslog:
-    build: ..
-    image: kyslog:local
+    image: ghcr.io/gregoryrochevirt/kyslog:${KYSLOG_VERSION:-latest}
     container_name: kyslog
     restart: unless-stopped
     depends_on:

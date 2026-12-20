@@ -1,0 +1,6 @@
+# kyslog — construire l'image depuis ce dépôt au lieu de tirer ghcr.io (à combiner avec docker-compose.yml) :
+#   docker compose -f docker-compose.yml -f docker-compose.source.yml up -d --build   (ou ./installer.sh --source)
+services:
+  kyslog:
+    build: ..
+    image: kyslog:local

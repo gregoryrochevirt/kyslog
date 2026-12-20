@@ -51,9 +51,15 @@ Authors: Gregory Roche and Claude Code. License: [AGPL-3.0-or-later](LICENSE).
 
 ## Updates
 
-kyslog checks the latest GitHub release of `KYSLOG_DEPOT_MAJ` (default `gregoryrochevirt/kyslog`; empty disables
-it) at start-up and every 6 hours; *About kyslog* (user menu) shows the result and the update command. To update:
-`git pull && ./deploiement/installer.sh` from the cloned repository.
+kyslog is a regular Docker image (`ghcr.io/gregoryrochevirt/kyslog`, amd64 and arm64, tags `latest`, `X.Y`, `X.Y.Z`).
+It checks the latest GitHub release at start-up and every 6 hours (`KYSLOG_DEPOT_MAJ`, empty disables it); *About
+kyslog* (user menu) shows the result. To update, on the Docker host, in the `deploiement` folder:
+
+```sh
+docker compose pull && docker compose up -d     # data is kept (volume ./donnees)
+```
+
+Pin a version with `KYSLOG_VERSION=1.3.1` in `.env`, or let a tool such as Watchtower follow `latest`.
 
 ## Install (Docker Compose v2)
 
@@ -63,14 +69,18 @@ cd kyslog/deploiement
 ./installer.sh                 # or: ./installer.sh 10.0.0.5  (address your devices will send to)
 ```
 
-`installer.sh` creates `.env` from `.env.exemple` (with the host IP), builds the image, starts the stack, waits for
-the health check and prints the URL and the **installation code**. Open `http://<host>:8080`, enter the code, scan
-the TOTP QR code, choose the admin password. Then add Keycloak and/or Active Directory in *Settings › Access*.
+`installer.sh` creates `.env` from `.env.exemple` (with the host IP), pulls the image, starts the stack, waits for the
+health check and prints the URL and the **installation code**. Open `http://<host>:8080`, enter the code, scan the
+TOTP QR code, choose the admin password. Then add Keycloak and/or Active Directory in *Settings › Access*.
+Without the installer: copy `deploiement/docker-compose.yml` and `.env.exemple` (as `.env`) and run
+`docker compose up -d`; the code is in `docker logs kyslog`. To build from source instead of pulling:
+`./installer.sh --source`.
 
 Settings (`deploiement/.env`):
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `KYSLOG_VERSION` | `latest` | image tag (`latest` or a fixed version such as `1.3.1`) |
 | `KYSLOG_ADRESSE_ANNONCEE` | host IP | address shown in the UI and in the device configuration snippets |
 | `KYSLOG_PORT_SYSLOG` | `514` | syslog port published on the host (UDP and TCP) |
 | `KYSLOG_ECOUTE_HTTP` / `KYSLOG_PORT_HTTP` | `0.0.0.0` / `8080` | web UI bind address and port |

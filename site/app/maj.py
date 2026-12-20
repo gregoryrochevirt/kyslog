@@ -1,7 +1,7 @@
 """À propos + vérification des mises à jour : dernière release GitHub du dépôt KYSLOG_DEPOT_MAJ
 (défaut gregoryrochevirt/kyslog ; vide = vérification désactivée). Contrôle au démarrage puis toutes les 6 h,
 résultat gardé en mémoire ; un admin peut forcer un contrôle. kyslog ne se met pas à jour tout seul (conteneur) :
-l'interface donne la commande (git pull + deploiement/installer.sh)."""
+l'interface donne la commande (docker compose pull && docker compose up -d, image ghcr.io)."""
 from __future__ import annotations
 
 import asyncio
@@ -35,7 +35,8 @@ class Maj:
         d = f"https://github.com/{self.depot}" if self.depot else None
         return {"nom": "kyslog", "version": self.version, "auteurs": AUTEURS, "licence": LICENCE, "depot": self.depot or None,
                 "url_depot": d, "url_releases": d + "/releases" if d else None,
-                "commande_maj": "git pull && ./deploiement/installer.sh" if d else None}
+                "commande_maj": "docker compose pull && docker compose up -d" if d else None,
+                "image": f"ghcr.io/{self.depot.split('/')[0].lower()}/kyslog" if d else None}
 
     def resume(self) -> dict:
         return {"actuelle": self.version, "active": bool(self.depot), **self.etat}

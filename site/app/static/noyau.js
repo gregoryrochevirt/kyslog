@@ -18,8 +18,9 @@ function estAdmin() { return !!(MOI && MOI.role === 'admin'); }
 /* nom = mot-clé RFC 5424 (jamais traduit) ; lib = libellé dans la langue de l'interface */
 const GRAVITES = ['emerg', 'alert', 'crit', 'err', 'warning', 'notice', 'info', 'debug']
   .map((nom, n) => ({ n, nom, get lib() { return t(`grav.${n}`); } }));
-/* même valeurs que --g0..--g7 de styles.css (le SVG de l'histogramme a besoin des couleurs en clair) */
-const COULEURS_GRAVITE = ['#f26ee0', '#ff6b8e', '#ff6a4d', '#ff9466', '#f2c14e', '#4aaed9', '#7cc142', '#b5c3cc'];
+/* couleurs des gravités = variables --g0..--g7 de styles.css (différentes en thème clair et sombre) : utilisées en
+   style CSS (fill / background), elles suivent un changement de thème sans redessiner */
+const COULEURS_GRAVITE = [0, 1, 2, 3, 4, 5, 6, 7].map(n => `var(--g${n})`);
 const FACILITES = ['kern', 'user', 'mail', 'daemon', 'auth', 'syslog', 'lpr', 'news', 'uucp', 'cron', 'authpriv', 'ftp', 'ntp',
   'audit', 'alert', 'clock', 'local0', 'local1', 'local2', 'local3', 'local4', 'local5', 'local6', 'local7'];
 

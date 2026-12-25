@@ -1,7 +1,7 @@
 """Accès à kyslog : qui entre, avec quel rôle.
 
 Quatre façons d'entrer (rôles : `admin` = tout, `lecture` = consultation seule) :
-- passerelle : un reverse-proxy SSO (Pangolin…) pose l'en-tête secret X-Kyslog-Cle (KYSLOG_CLE_PASSERELLE) -> admin ;
+- passerelle : un reverse-proxy SSO (Authelia, Authentik…) pose l'en-tête secret X-Kyslog-Cle (KYSLOG_CLE_PASSERELLE) -> admin ;
 - compte local de secours : créé par l'assistant de premier démarrage (code d'installation affiché dans les journaux du
   conteneur), mot de passe scrypt + code TOTP -> admin ;
 - Keycloak / OIDC : flux « authorization code » + PKCE, id_token vérifié (signature JWKS, audience, émetteur), rôle

@@ -29,7 +29,7 @@ from .langue import LANGUES, traduire
 from .maj import Maj
 from .base import COLONNES, Base, Filtres, iso, ligne_vers_dict
 
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 CLE = os.environ.get("KYSLOG_CLE_PASSERELLE", "")
 SANS_CLE = os.environ.get("KYSLOG_SANS_CLE", "") == "1"          # développement local uniquement
 DONNEES = Path(os.environ.get("KYSLOG_DONNEES", "/data"))

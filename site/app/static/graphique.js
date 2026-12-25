@@ -40,7 +40,7 @@ function histogramme(conteneur, stats, surClic) {
     for (let i = 0; i < 8; i++) {
       if (!g[i]) continue;
       const l = document.createElement('div'); l.className = 'l';
-      const c = document.createElement('i'); c.style.background = COULEURS_GRAVITE[i];
+      const c = document.createElement('i'); c.style.background = COULEURS_GRAVITE[i];   /* var(--gN) : suit le thème */
       const n = document.createElement('span'); n.textContent = GRAVITES[i].nom;
       const v = document.createElement('b'); v.textContent = nf(g[i]);
       l.append(c, n, v); bulle.appendChild(l);
@@ -102,7 +102,7 @@ function histogramme(conteneur, stats, surClic) {
         if (!v) continue;
         const h = (v / haut) * ih;
         y -= h;
-        svg.appendChild(svgEl('rect', { x, y, width: larg, height: Math.max(h, 0.5), fill: COULEURS_GRAVITE[k] }));
+        svg.appendChild(svgEl('rect', { x, y, width: larg, height: Math.max(h, 0.5), style: `fill:${COULEURS_GRAVITE[k]}` }));
       }
     });
     /* étiquettes d'abscisse : environ une tous les 90 px */

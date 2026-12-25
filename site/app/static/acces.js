@@ -123,7 +123,7 @@ function ecranConnexion(hote, etat, { ancre = '', expiree = false, surConnecte }
           <div class="auth-feat">${ICA.bouclier}Keycloak, Active Directory</div>
         </div>
       </div>
-      <div class="auth-host">${ICO.serveur}<span>${esc(location.host)}</span></div>
+      <div class="auth-bas"><div class="auth-host">${ICO.serveur}<span>${esc(location.host)}</span></div>${kyTheme.html()}</div>
     </aside>
     <main class="auth-main"><div class="auth-card">
       <h1>${esc(t('cnx.titre'))}</h1>
@@ -148,6 +148,7 @@ function ecranConnexion(hote, etat, { ancre = '', expiree = false, surConnecte }
       ${etat.passerelle ? `<p class="auth-pied">${ICA.passerelle}<span>${esc(t('cnx.portail'))}</span></p>` : ''}
     </div></main>
   </div>`;
+  kyTheme.brancher(hote);
 
   if (erreurRetour) {
     $('#cx-retour', hote).innerHTML = `<div class="note note-danger" role="alert">${ICO.alerte}<span></span></div>`;

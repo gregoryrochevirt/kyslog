@@ -4,7 +4,7 @@ Backend FastAPI (`site/app/`), SPA statique servie par le même processus depuis
 (`/` -> `index.html`, `/static/...` -> fichiers). Tout est JSON UTF-8, heures en ISO 8601 avec fuseau (Europe/Paris).
 Accès (v1.1, module `site/app/acces.py`) — sans identité : 401 sur `/api/*` sauf les routes publiques ci-dessous ;
 l'interface (`/`, `/static/*`) est publique. Identités :
-- **passerelle** : en-tête secret `X-Kyslog-Cle` posé par un reverse-proxy SSO (Pangolin) -> `admin`, nom = `Remote-User` ;
+- **passerelle** : en-tête secret `X-Kyslog-Cle` posé par un reverse-proxy SSO (Authelia, Authentik…) -> `admin`, nom = `Remote-User` ;
 - **local** (compte de secours) : créé par l'assistant de premier démarrage, mot de passe + TOTP -> `admin` ;
 - **oidc** (Keycloak) et **ad** (Active Directory, LDAPS) : rôle déduit des groupes (`admin` ou `lecture`).
 Session = cookie `kyslog_session` (HttpOnly, SameSite=Strict, Secure en https), 8 h d'inactivité, 24 h max.

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>kyslog</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body class="mode-plein">
@@ -48,6 +49,10 @@
         <div class="nav-group-title" data-i18n="nav.administration">Administration</div>
         <a class="nav-item" href="#/reglages" data-route="reglages"><svg class="ico ico-violet" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span data-i18n="ecran.reglages">Settings</span></a>
       </div>
+      <div class="nav-group">
+        <div class="nav-group-title" data-i18n="nav.aide">Help</div>
+        <a class="nav-item" href="#/ports" data-route="ports"><svg class="ico ico-cyan" viewBox="0 0 24 24"><rect x="3.5" y="9" width="5" height="6" rx="1"/><rect x="15.5" y="4" width="5" height="6" rx="1"/><rect x="15.5" y="14" width="5" height="6" rx="1"/><path d="M8.5 12h3.5M12 7v10M12 7h3.5M12 17h3.5"/></svg><span data-i18n="ecran.ports">Ports</span></a>
+      </div>
       <button type="button" class="nav-maj" id="nav-maj" hidden><span class="pastille-maj"></span><span id="nav-maj-txt"></span></button>
       <div class="nav-foot" id="nav-foot"></div>
     </nav>
@@ -61,6 +66,8 @@
   <script src="/static/ecrans.js"></script>
   <script src="/static/acces.js"></script>
   <script src="/static/apropos.js"></script>
+  <script src="/static/ports-data.js"></script>
+  <script src="/static/ports.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

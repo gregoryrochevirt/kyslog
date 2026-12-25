@@ -43,10 +43,12 @@ Authors: Gregory Roche and Claude Code. License: [AGPL-3.0-or-later](LICENSE).
   - **Active Directory** (LDAPS or StartTLS, service account lookup, user bind, nested groups, disabled accounts
     refused);
   - roles **admin** / **lecture** (read-only) mapped from groups;
-  - optional **SSO gateway**: a reverse proxy (Pangolin, Authelia…) that sets a secret `X-Kyslog-Cle` header.
+  - optional **SSO gateway**: a reverse proxy (Authelia, Authentik…) that sets a secret `X-Kyslog-Cle` header.
 - **Hardening**: non-root, read-only root filesystem, `cap_drop: ALL`, signed HttpOnly SameSite=Strict session cookie,
   CSRF header, strict CSP, brute-force throttling (5 failures / 5 min / IP), secrets stored as 0600 files and never
   returned by the API, parameterised SQL only.
+- **Light and dark themes**: follows the system theme at startup and live (no flash), *Auto / Light / Dark* choice in
+  the user menu and on the sign-in page, remembered per browser; French and English interface.
 - Measured: ~6 000 messages/s insert, full-text search ≈ 20 ms on 200 000 messages, ~40 MB RAM.
 
 ## Updates
@@ -59,7 +61,7 @@ kyslog* (user menu) shows the result. To update, on the Docker host, in the `dep
 docker compose pull && docker compose up -d     # data is kept (volume ./donnees)
 ```
 
-Pin a version with `KYSLOG_VERSION=1.3.1` in `.env`, or let a tool such as Watchtower follow `latest`.
+Pin a version with `KYSLOG_VERSION=1.4.0` in `.env`, or let a tool such as Watchtower follow `latest`.
 
 ## Install (Docker Compose v2)
 
@@ -80,7 +82,7 @@ Settings (`deploiement/.env`):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KYSLOG_VERSION` | `latest` | image tag (`latest` or a fixed version such as `1.3.1`) |
+| `KYSLOG_VERSION` | `latest` | image tag (`latest` or a fixed version such as `1.4.0`) |
 | `KYSLOG_ADRESSE_ANNONCEE` | host IP | address shown in the UI and in the device configuration snippets |
 | `KYSLOG_PORT_SYSLOG` | `514` | syslog port published on the host (UDP and TCP) |
 | `KYSLOG_ECOUTE_HTTP` / `KYSLOG_PORT_HTTP` | `0.0.0.0` / `8080` | web UI bind address and port |
@@ -98,6 +100,25 @@ membership mapper to the `groups` claim.
 
 The *Settings* screen gives ready-to-paste commands (ESXi, MikroTik, Linux rsyslog, Windows). For a chatty device
 prefer **TCP**: a raw UDP burst is limited by the host kernel buffer (`net.core.rmem_max`).
+
+## Network ports
+
+| From → to | Port | Protocol | Direction | Required | Encrypted |
+|---|---|---|---|---|---|
+| devices → kyslog host (syslog) | 514 (→ 5514 in the container) | UDP | inbound | yes (UDP or TCP) | no |
+| devices → kyslog host (syslog) | 514 (→ 5514 in the container) | TCP | inbound | optional | no |
+| reverse proxy / LAN browser → kyslog (UI + API) | 8080 | TCP | inbound | yes | no (put TLS in front) |
+| browser → reverse proxy (UI) | 443 | TCP | inbound | recommended | yes |
+| kyslog → OIDC provider | 443 | TCP | outbound | optional | yes |
+| kyslog → AD domain controllers | 636 (LDAPS) / 389 (LDAP, StartTLS) | TCP | outbound | optional | yes / with StartTLS |
+| kyslog → api.github.com (update check) | 443 | TCP | outbound | optional (`KYSLOG_DEPOT_MAJ=` disables it) | yes |
+| Docker host → ghcr.io (image pull) | 443 | TCP | outbound | install / update | yes |
+
+kyslog does not offer syslog over TLS (6514). Full table, deployment diagrams and ready-to-copy firewall rules:
+[`docs/ports.en.md`](docs/ports.en.md) (French: [`docs/ports.md`](docs/ports.md), standalone page
+[`docs/ports.html`](docs/ports.html)); the same page is in the UI under **Help › Ports**.
+
+![Container behind a TLS reverse proxy with SSO](docs/images/ports-proxy-sso-en.svg)
 
 ## Development
 

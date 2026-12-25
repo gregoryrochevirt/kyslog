@@ -1,5 +1,5 @@
 /* kyslog — démarrage de la SPA : état d'accès (assistant de premier démarrage, connexion), routage par ancre
-   (#/tableau, #/journaux?…, #/direct?…, #/sources, #/reglages[?onglet=acces]), barre du haut (utilisateur, menu,
+   (#/tableau, #/journaux?…, #/direct?…, #/sources, #/reglages[?onglet=acces], #/ports), barre du haut (utilisateur, menu,
    état du service), pied de la colonne latérale. */
 'use strict';
 
@@ -9,6 +9,7 @@ const ECRANS = {
   direct: { fn: ecranDirect, titre: 'ecran.direct' },
   sources: { fn: ecranSources, titre: 'ecran.sources' },
   reglages: { fn: ecranReglages, titre: 'ecran.reglages' },
+  ports: { fn: ecranPorts, titre: 'ecran.ports' },
 };
 let _sortie = null;   /* nettoyage de l'écran courant */
 
@@ -97,11 +98,13 @@ function majUtilisateur(moi) {
       <span class="mu-ident"><b>${esc(nom)}</b><span>${esc(role)}${source ? ' · ' + esc(SOURCES_ACCES.includes(source) ? t(`source.${source}`) : source) : ''}</span></span></div>
     <div class="mu-langue"><label for="mu-langue">Langue / Language</label>
       <select class="input" id="mu-langue"${estAdmin() ? '' : ` disabled title="${esc(t('langue.note_lecture'))}"`}>${LANGUES.map(l => `<option value="${l.code}"${l.code === LANGUE ? ' selected' : ''}>${esc(l.nom)}</option>`).join('')}</select></div>
+    <div class="mu-langue"><span class="mu-theme-lib">${esc(t('theme.titre'))}</span>${kyTheme.html()}</div>
     <button type="button" class="mu-item mu-maj" role="menuitem" id="mu-maj" data-act="apropos" hidden><span class="pastille-maj"></span><span class="mu-maj-txt"></span></button>
     <button type="button" class="mu-item" role="menuitem" data-act="apropos"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></svg>${esc(t('apropos.menu'))}</button>
     ${source === 'passerelle' || source === 'dev'
       ? `<div class="mu-note">${esc(t(source === 'passerelle' ? 'menu.note_passerelle' : 'menu.note_dev'))}</div>`
       : `<button type="button" class="mu-item" role="menuitem" data-act="deconnexion"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 16l-4-4 4-4M6 12h10"/></svg>${esc(t('menu.deconnexion'))}</button>`}`;
+  kyTheme.brancher(menu);
   signalMaj();
 }
 

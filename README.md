@@ -16,15 +16,22 @@ Authors: Gregory Roche and Claude Code. License: [AGPL-3.0-or-later](LICENSE).
 
 ## Screenshots
 
-| Dashboard | Search (detail panel) |
+Taken from a local demo instance (sample hosts under `example.com`, documentation addresses from RFC 5737).
+Light and dark themes follow the system setting; the interface is available in English and French.
+
+| Dashboard — messages by severity, top hosts and apps | Dashboard (dark theme) |
 |---|---|
-| ![Dashboard](docs/captures/dashboard.png) | ![Search](docs/captures/search.png) |
-| **Live** | **Sources** |
-| ![Live](docs/captures/live.png) | ![Sources](docs/captures/sources.png) |
-| **Settings › Access** (Keycloak, Active Directory, local accounts) | **Sign-in** |
-| ![Settings › Access](docs/captures/settings-access.png) | ![Sign-in](docs/captures/login.png) |
-| **About** (update available) | **About** (up to date) |
-| ![About](docs/captures/about.png) | ![About, up to date](docs/captures/about-up-to-date.png) |
+| ![Dashboard, light theme](docs/screenshots/dashboard-en-light.png) | ![Dashboard, dark theme](docs/screenshots/dashboard-en-dark.png) |
+| **Search** — full-text query with the message detail panel | **Live** — messages streamed as they arrive |
+| ![Search with detail panel](docs/screenshots/search-en-dark.png) | ![Live view](docs/screenshots/live-en-light.png) |
+| **Sources** — every sending device, last seen, errors in 24 h | **Settings › Access** — Keycloak/OIDC, Active Directory, local accounts |
+| ![Sources](docs/screenshots/sources-en-light.png) | ![Settings, Access tab](docs/screenshots/settings-en-dark.png) |
+| **Ports** — network flows to open | **About** — version, license, update check |
+| ![Ports page](docs/screenshots/ports-en-light.png) | ![About dialog](docs/screenshots/about-en-dark.png) |
+| **French interface** — dashboard | **French interface** — search |
+| ![Dashboard in French](docs/screenshots/dashboard-fr-light.png) | ![Search in French](docs/screenshots/search-fr-dark.png) |
+
+More variants (each screen in both themes) are in [`docs/screenshots/`](docs/screenshots/).
 
 ## Features
 

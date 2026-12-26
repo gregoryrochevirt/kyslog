@@ -7,7 +7,7 @@
 
    L'appli fournit (noyau commun aux applis de la charte) : $, $$, esc, t, tn, nf, api (erreurs ErreurApi {status, cle}),
    toast, copier, champJetons, htmlChargement, htmlErreur, fmtDateHeure, relatif, estAnnulation, octets, MOI, aLeRole,
-   LANGUE ; et règle window.SOCLE = { appli: 'kyslog', marque: grand => html, accueil: '#/…', fonctions: [html…] }.
+   LANGUE ; et règle window.SOCLE = { appli: '<appli>', marque: grand => html, accueil: '#/…', fonctions: [html…] }.
    Les secrets (secret Keycloak, mot de passe de liaison AD, mot de passe SMTP) ne sont jamais renvoyés par l'API :
    champs vides = inchangé, case « effacer » = suppression. Le SVG du QR code est parsé, jamais injecté tel quel. */
 'use strict';

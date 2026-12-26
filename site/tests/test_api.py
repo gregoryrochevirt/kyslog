@@ -159,8 +159,8 @@ def test_maj_github(monkeypatch):
                                          "body": "notes", "published_at": "2026-12-20T12:00:00Z"})
     vrai = httpx.AsyncClient
     monkeypatch.setattr(maj.httpx, "AsyncClient", lambda **k: vrai(transport=httpx.MockTransport(faux), **k))
-    m = maj.Maj("1.9.2", "o/r")
+    m = maj.Maj("1.9.2", "o/r", "kyslog")
     r = asyncio.run(m.verifier())
     assert r["maj_disponible"] is True and r["derniere"] == "1.10.0" and r["erreur"] is None
-    assert asyncio.run(maj.Maj("1.10.0", "o/r").verifier())["maj_disponible"] is False
-    assert maj.Maj("1.0", "pas un dépôt").depot == ""
+    assert asyncio.run(maj.Maj("1.10.0", "o/r", "kyslog").verifier())["maj_disponible"] is False
+    assert maj.Maj("1.0", "pas un dépôt", "kyslog").depot == ""

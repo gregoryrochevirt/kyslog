@@ -1,4 +1,4 @@
-# Socle d'administration commun — module réutilisable (kyslog 1.5.0)
+# Socle d'administration commun — module réutilisable (kyslog 1.5.1)
 
 Le socle implémente, une seule fois, la norme d'administration des applis locales : premier démarrage, accès
 (comptes locaux à TOTP facultatif, Keycloak, Active Directory, passerelle SSO, jetons d'API), rôles
@@ -22,7 +22,7 @@ kyslog est la première appli qui l'utilise ; kisk et automation le reprennent t
 | `site/app/socle/routes.py` | routes `/api/v1/*` communes, alias 1.x, middleware (CSRF, identité, rôle, langue, en-têtes) |
 | `site/app/socle/ctl.py` | console `<appli>-ctl enroll-code [--new] \| reset-admin \| version` |
 | `site/app/static/socle/prefs.js` | langue et thème du navigateur (`localStorage` `<appli>.lang` / `<appli>.theme`), posés avant le rendu |
-| `site/app/static/socle/i18n.js` | textes FR/EN du socle (`{appli}` remplacé par le nom de l'appli) |
+| `site/app/static/socle/i18n.js` | textes FR/EN du socle ; `{appli}` remplacé au chargement par le `data-appli` de `<html>` |
 | `site/app/static/socle/socle.js` | écrans : connexion, assistant, Accès & sécurité, Système, Mises à jour, Configuration, Alertes, Journal d'audit, À propos, Mon compte, menu utilisateur |
 | `site/app/static/socle/socle.css` | compléments de style à la charte |
 
@@ -69,7 +69,22 @@ celles de `site/requirements.txt`.
 6. **Migration** : `Stockage.migrer_v1()` reprend le compte local, Keycloak et AD d'une appli 1.x de la charte
    (table `comptes_locaux` et réglages d'accès de kyslog 1.4) ; pour une autre structure, écrire l'équivalent dans l'appli avant `Socle(...)`.
 7. **Tests** : reprendre `site/tests/test_socle.py` et `site/tests/test_acces.py` en remplaçant `kyslog` par le
-   nom de l'appli.
+   nom de l'appli, et `site/tests/test_socle_neutre.py` tel quel (il localise le socle par le package `app`).
+
+## Nom de l'appli : toujours par configuration, jamais en dur
+
+Le socle ne contient aucun nom d'appli (contrôlé par `site/tests/test_socle_neutre.py`, à reprendre tel quel) :
+
+- **Serveur** : `Appli.nom` (premier argument de `Appli.depuis_env`) — préfixe des variables, cookies, jetons,
+  en-tête CSRF `X-Requested-With`, User-Agent et image des mises à jour (`Maj(version, depot, nom)`, `nom`
+  obligatoire).
+- **Interface** : attribut `data-appli` de `<html>`, lu par `prefs.js` (clés `localStorage`) et par `i18n.js`, qui
+  remplace chaque `{appli}` de ses textes au chargement. Les messages affichés par le noyau de l'appli avec `t()`
+  sans paramètre (`api.injoignable`) portent donc le bon nom ; `ts()` reste valable. `window.SOCLE.appli` doit valoir
+  la même chose que `data-appli`.
+- Ne jamais surcharger un texte du socle dans l'appli pour corriger un nom : corriger le socle dans kyslog, puis le
+  recopier octet pour octet (1.5.1 : `api.injoignable` disait « kyslog » partout ; kisk 1.5.0 le masquait par une
+  surcharge dans `noyau.js`, retirée en 1.5.1).
 
 ## Ce que l'appli garde
 

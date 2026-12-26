@@ -1,9 +1,16 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
    Socle — textes FR/EN de l'administration commune (connexion, assistant, Accès & sécurité, Système, Mises à jour,
-   Configuration, Alertes, Journal d'audit, À propos, Mon compte). {appli} = nom de l'appli (SOCLE.appli), posé par ts().
+   Configuration, Alertes, Journal d'audit, À propos, Mon compte).
+   {appli} = nom de l'appli, jamais écrit en dur : il est lu dans l'attribut data-appli de <html> (configuration du
+   socle, la même que prefs.js) et remplacé au chargement, si bien que t() comme ts() rendent le bon nom, y compris
+   pour les messages affichés par le noyau de l'appli (api.injoignable).
    Chargé après le i18n.js de l'appli (qui crée I18N, t(), tn()) : les clés s'ajoutent à I18N.fr / I18N.en. */
 'use strict';
-Object.assign(I18N.fr, {
+const socleTextes = (function () {
+  const appli = document.documentElement.dataset.appli || 'appli';
+  return d => { for (const k of Object.keys(d)) d[k] = d[k].split('{appli}').join(appli); return d; };
+})();
+Object.assign(I18N.fr, socleTextes({
   "cnx.totp_aide": "Les 6 chiffres affichés par l'application d'authentification.",
   "ac.l_vous": "vous",
   "ac.g_admin_aide_o": "toutes les pages, administration comprise",
@@ -167,7 +174,7 @@ Object.assign(I18N.fr, {
   "al.tenant": "Locataire (tenant)",
   "al.utilisateur": "Compte",
   "al.verif_tls": "Vérifier le certificat du serveur",
-  "api.injoignable": "Serveur kyslog injoignable : vérifiez la connexion réseau puis réessayez.",
+  "api.injoignable": "Serveur {appli} injoignable : vérifiez la connexion réseau puis réessayez.",
   "api.session": "Session expirée : reconnectez-vous.",
   "apropos.auteurs": "Auteurs",
   "apropos.et": "et",
@@ -452,8 +459,8 @@ Object.assign(I18N.fr, {
   "wiz.totp_aide": "les 6 chiffres affichés maintenant par l'application",
   "wiz.totp_lead": "Le compte sera protégé par son mot de passe et un code à usage unique (TOTP).",
   "wiz.vers_cnx": "Aller à la connexion",
-});
-Object.assign(I18N.en, {
+}));
+Object.assign(I18N.en, socleTextes({
   "cnx.totp_aide": "The 6 digits shown by the authenticator app.",
   "ac.l_vous": "you",
   "ac.g_admin_aide_o": "all pages, administration included",
@@ -617,7 +624,7 @@ Object.assign(I18N.en, {
   "al.tenant": "Tenant",
   "al.utilisateur": "Account",
   "al.verif_tls": "Verify the server certificate",
-  "api.injoignable": "kyslog server unreachable: check the network connection and try again.",
+  "api.injoignable": "{appli} server unreachable: check the network connection and try again.",
   "api.session": "Session expired: please sign in again.",
   "apropos.auteurs": "Authors",
   "apropos.et": "and",
@@ -902,4 +909,4 @@ Object.assign(I18N.en, {
   "wiz.totp_aide": "the 6 digits shown right now by the app",
   "wiz.totp_lead": "The account will be protected by its password and a one-time code (TOTP).",
   "wiz.vers_cnx": "Go to sign-in",
-});
+}));

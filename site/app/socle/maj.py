@@ -34,7 +34,7 @@ def version_tuple(v: str) -> tuple[int, ...]:
 
 
 class Maj:
-    def __init__(self, version: str, depot: str, nom: str = "kyslog", stock=None, image: str = ""):
+    def __init__(self, version: str, depot: str, nom: str, stock=None, image: str = ""):
         self.nom = nom
         self.version = version
         self.depot = depot if _DEPOT.match(depot or "") else ""

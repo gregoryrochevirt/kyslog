@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.1 — 2026-12-26
+
+Fix in the common administration module (`site/app/socle/`, `site/app/static/socle/`), shared by the other apps.
+
+- The "server unreachable" message shown when the browser cannot reach the API no longer says "kyslog" in every
+  app: the app name now comes from the module configuration (`data-appli` attribute of `<html>`), and every `{appli}`
+  of the module texts is resolved when they load.
+- Update checks: the app name is now a required parameter (no app-specific default left in the module).
+- New test `site/tests/test_socle_neutre.py`: no app name hard-coded in the module (Python strings and JavaScript
+  outside comments), names resolved at load time.
+
 ## 1.5.0 — 2026-12-26
 
 Common administration model, shared with the other apps of the suite (module `site/app/socle/` +

@@ -31,7 +31,7 @@ from .langue import traduire
 from .socle import Appli, Socle
 from .socle.routes import langue, lire_ports_js
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 DONNEES = Path(os.environ.get("KYSLOG_DONNEES", "/data"))
 PORT_UDP = int(os.environ.get("KYSLOG_PORT_UDP", "5514"))
 PORT_TCP = int(os.environ.get("KYSLOG_PORT_TCP", "5514"))

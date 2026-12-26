@@ -1,26 +1,39 @@
-/* kyslog — démarrage de la SPA : état d'accès (assistant de premier démarrage, connexion), routage par ancre
-   (#/tableau, #/journaux?…, #/direct?…, #/sources, #/reglages[?onglet=acces], #/ports), barre du haut (utilisateur, menu,
-   état du service), pied de la colonne latérale. */
+/* kyslog — démarrage de la SPA : état d'accès (assistant de premier démarrage, connexion : socle/socle.js), routage
+   par ancre (#/tableau, #/journaux?…, #/direct?…, #/sources ; Administration du socle § 3.2 : #/access, #/settings,
+   #/system, #/updates, #/config, #/alerts, #/audit, #/ports, #/about), barre du haut (utilisateur, menu, état du
+   service), pied de la colonne latérale. Anciennes ancres 1.x redirigées : #/reglages -> #/settings,
+   #/reglages?onglet=acces -> #/access. */
 'use strict';
 
-const ECRANS = {
-  tableau: { fn: ecranTableau, titre: 'ecran.tableau' },
-  journaux: { fn: ecranJournaux, titre: 'ecran.journaux' },
-  direct: { fn: ecranDirect, titre: 'ecran.direct' },
-  sources: { fn: ecranSources, titre: 'ecran.sources' },
-  reglages: { fn: ecranReglages, titre: 'ecran.reglages' },
-  ports: { fn: ecranPorts, titre: 'ecran.ports' },
+window.SOCLE = {
+  appli: 'kyslog',
+  accueil: '#/tableau',
+  marque: grand => `<span class="marque${grand ? ' marque-lg' : ''}"><span class="logo">LOG</span><span class="product">kyslog</span></span>`,
+  get fonctions() {
+    return [`${ICO.prise}${esc(t('cnx.f_reception'))}`, `${ICO.liste}${esc(t('cnx.f_recherche'))}`, `${ICO.direct}${esc(t('cnx.f_direct'))}`,
+      `${ICO.serveur}${esc(t('cnx.f_muettes'))}`, `${ICO.histo}${esc(t('cnx.f_tableau'))}`];
+  },
 };
+
+const ECRANS = Object.assign({
+  tableau: { fn: ecranTableau, titre: 'ecran.tableau', role: 'reader' },
+  journaux: { fn: ecranJournaux, titre: 'ecran.journaux', role: 'reader' },
+  direct: { fn: ecranDirect, titre: 'ecran.direct', role: 'reader' },
+  sources: { fn: ecranSources, titre: 'ecran.sources', role: 'reader' },
+  settings: { fn: ecranReglages, titre: 'adm.reglages', role: 'admin' },
+  ports: { fn: ecranPorts, titre: 'adm.ports', role: 'reader' },
+}, SOCLE_ECRANS);
+const ANCIENNES = { reglages: 'settings' };
 let _sortie = null;   /* nettoyage de l'écran courant */
 
 function route() {
   if (document.body.classList.contains('mode-plein')) return;   /* connexion ou assistant affiché */
   const brut = location.hash.replace(/^#\/?/, '');
   const i = brut.indexOf('?');
-  const nom = (i < 0 ? brut : brut.slice(0, i)) || 'tableau';
+  let nom = (i < 0 ? brut : brut.slice(0, i)) || 'tableau';
   const qs = i < 0 ? '' : brut.slice(i + 1);
-  if (!ECRANS[nom]) { location.replace('#/tableau'); return; }
-  if (nom === 'reglages' && !estAdmin()) { location.replace('#/tableau'); return; }   /* rôle lecture */
+  if (ANCIENNES[nom]) { location.replace(new URLSearchParams(qs).get('onglet') === 'acces' ? '#/access' : `#/${ANCIENNES[nom]}`); return; }
+  if (!ECRANS[nom] || !aLeRole(ECRANS[nom].role)) { location.replace('#/tableau'); return; }
 
   if (_sortie) { _sortie(); _sortie = null; }
   fermerDetail();
@@ -61,14 +74,14 @@ function majPied(reg) {
   const ports = [];
   if (ec.udp !== null && ec.udp !== undefined && ec.udp !== false) ports.push(`UDP ${ec.udp === true ? 514 : ec.udp}`);
   if (ec.tcp !== null && ec.tcp !== undefined && ec.tcp !== false) ports.push(`TCP ${ec.tcp === true ? 514 : ec.tcp}`);
-  $('#nav-foot').innerHTML = `${esc(t('pied.serveur'))} <b>${esc(adr)}</b><br>${esc(t('pied.ecoute'))} <b>${esc(ports.join(' · ') || '—')}</b><br>${esc(t('pied.retention'))} <b>${esc(nf(reg.retention_jours))} ${esc(t('unite.j'))}</b> · version <b>${esc(reg.version || '—')}</b>`;
+  $('#nav-foot').innerHTML = `${esc(t('pied.serveur'))} <b>${esc(adr)}</b><br>${esc(t('pied.ecoute'))} <b>${esc(ports.join(' · ') || '—')}</b><br>${esc(t('pied.retention'))} <b>${esc(nf(reg.retention_jours))} ${esc(t('unite.j'))}</b> · <a href="#/about">${esc(t('adm.apropos'))}</a> · v<b>${esc(reg.version || '—')}</b>`;
   $('#tb-ecoute').textContent = `${adr}${ports.length ? ' · ' + ports.join(' / ') : ''}`;
 }
 
 async function etatService() {
   const el = $('#tb-etat');
   try {
-    const s = await api('/api/sante');
+    const s = await api('/api/v1/health');
     el.innerHTML = s && s.ok
       ? `<span class="point ok"></span>${esc(t('etat.actif', { n: nf(s.recus) }))}`
       : `<span class="point ko"></span>${esc(t('etat.degrade'))}`;
@@ -80,31 +93,17 @@ async function etatService() {
 }
 
 /* ------------------------------------------------------------------ utilisateur : barre du haut et menu */
-const SOURCES_ACCES = ['passerelle', 'local', 'oidc', 'ad', 'dev'];
-
 function majUtilisateur(moi) {
   MOI = moi;
-  const nom = (moi && moi.utilisateur) || t('menu.utilisateur');
-  const role = moi && moi.role ? (['admin', 'lecture'].includes(moi.role) ? t(`role.${moi.role}`) : moi.role) : '';
+  const nom = (moi && moi.utilisateur) || '?';
+  const role = moi ? libRole(moi.role) : '';
   $('#tb-nom').textContent = nom;
   $('#tb-role').textContent = role;
   $('#tb-avatar').textContent = nom.replace(/^.*\\/, '').replace(/@.*/, '').slice(0, 1).toUpperCase() || '?';
   $('#tb-user').dataset.titre = $('#tb-user').title = t('menu.connecte', { u: nom + (role ? ' · ' + role : '') });
-  document.body.classList.toggle('role-lecture', !estAdmin());
-  $('#nav-admin').hidden = !estAdmin();
-  const source = moi && moi.source;
-  const menu = $('#menu-user');
-  menu.innerHTML = `<div class="mu-tete"><span class="avatar avatar-lg">${esc($('#tb-avatar').textContent)}</span>
-      <span class="mu-ident"><b>${esc(nom)}</b><span>${esc(role)}${source ? ' · ' + esc(SOURCES_ACCES.includes(source) ? t(`source.${source}`) : source) : ''}</span></span></div>
-    <div class="mu-langue"><label for="mu-langue">Langue / Language</label>
-      <select class="input" id="mu-langue"${estAdmin() ? '' : ` disabled title="${esc(t('langue.note_lecture'))}"`}>${LANGUES.map(l => `<option value="${l.code}"${l.code === LANGUE ? ' selected' : ''}>${esc(l.nom)}</option>`).join('')}</select></div>
-    <div class="mu-langue"><span class="mu-theme-lib">${esc(t('theme.titre'))}</span>${kyTheme.html()}</div>
-    <button type="button" class="mu-item mu-maj" role="menuitem" id="mu-maj" data-act="apropos" hidden><span class="pastille-maj"></span><span class="mu-maj-txt"></span></button>
-    <button type="button" class="mu-item" role="menuitem" data-act="apropos"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></svg>${esc(t('apropos.menu'))}</button>
-    ${source === 'passerelle' || source === 'dev'
-      ? `<div class="mu-note">${esc(t(source === 'passerelle' ? 'menu.note_passerelle' : 'menu.note_dev'))}</div>`
-      : `<button type="button" class="mu-item" role="menuitem" data-act="deconnexion"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 16l-4-4 4-4M6 12h10"/></svg>${esc(t('menu.deconnexion'))}</button>`}`;
-  kyTheme.brancher(menu);
+  document.body.classList.toggle('role-lecture', !aLeRole('operator'));
+  $('#nav-admin').innerHTML = socleNavAdmin();
+  remplirMenuUtilisateur($('#menu-user'), moi);
   signalMaj();
 }
 
@@ -117,34 +116,17 @@ function basculerMenu(ouvrir) {
   if (ouvert) { const p = $('[role="menuitem"]:not([hidden])', menu); if (p) p.focus(); }
 }
 
-async function deconnecter() {
-  basculerMenu(false);
-  try {
-    const r = await api('/api/acces/deconnexion', { method: 'POST', body: {}, publique: true });
-    location.href = (r && r.redirection) || '/';
-  } catch (e) { toast(t('menu.deconnexion_ko', { e: e.message }), true); }
-}
-
-/* langue : réglage global enregistré côté serveur, puis rechargement propre (même ancre) */
-async function changerLangue(code) {
-  if (code === LANGUE) return;
-  await api('/api/reglages', { method: 'PUT', body: { langue: code } });
-  location.reload();
-}
-
 function initMenu() {
   $('#tb-user').addEventListener('click', e => { e.stopPropagation(); basculerMenu(); });
-  $('#nav-maj').addEventListener('click', () => ouvrirAPropos());
+  $('#nav-maj').addEventListener('click', () => naviguer('#/updates'));
   $('#menu-user').addEventListener('click', e => {
     e.stopPropagation();
-    if (e.target.closest('[data-act="deconnexion"]')) deconnecter();
-    else if (e.target.closest('[data-act="apropos"]')) { basculerMenu(false); $('#tb-user').focus(); ouvrirAPropos(); }
-  });
-  $('#menu-user').addEventListener('change', e => {
-    if (e.target.id !== 'mu-langue') return;
-    const sel = e.target;
-    sel.disabled = true;
-    changerLangue(sel.value).catch(ex => { sel.disabled = false; sel.value = LANGUE; toast(t('commun.refuse', { e: ex.message }), true); });
+    const a = e.target.closest('[data-act]');
+    if (!a) return;
+    basculerMenu(false);
+    if (a.dataset.act === 'deconnexion') deconnecterSocle();
+    else if (a.dataset.act === 'compte') ouvrirMonCompte();
+    else if (a.dataset.act === 'apropos') naviguer('#/about');
   });
   document.addEventListener('click', () => { if (!$('#menu-user').hidden) basculerMenu(false); });
   document.addEventListener('keydown', e => {
@@ -157,6 +139,7 @@ let _appliLancee = false;
 let _ancreRetour = '';
 
 function entrerAppli(moi, ancre) {
+  if (!moi) { afficherAcces(false, true); return; }   /* « Aller à la connexion » depuis l'assistant */
   SESSION_EXPIREE = false;
   majUtilisateur(moi);
   const plein = $('#plein');
@@ -170,12 +153,12 @@ function entrerAppli(moi, ancre) {
     initMenu();
     window.addEventListener('hashchange', route);
     setInterval(() => { if (!document.hidden && !SESSION_EXPIREE) etatService(); }, 60000);
-    /* mises à jour : lues au démarrage puis toutes les heures (le serveur contrôle GitHub toutes les 6 h) */
+    /* mises à jour : lues au démarrage puis toutes les heures (le serveur contrôle la source toutes les 6 h) */
     setInterval(() => { if (!SESSION_EXPIREE && estAdmin()) chargerMaj(); }, 3600000);
   }
   if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', location.pathname + '#/tableau');
   route();
-  api('/api/reglages').then(majPied).catch(() => { /* l'écran courant signale déjà l'erreur */ });
+  api('/api/v1/settings').then(majPied).catch(() => { /* l'écran courant signale déjà l'erreur */ });
   etatService();
   if (estAdmin()) chargerMaj();
 }
@@ -191,28 +174,29 @@ function sessionPerdue() {
   afficherAcces(true);
 }
 
-/* écran plein : assistant (pas encore installé) ou connexion */
-async function afficherAcces(expiree = false) {
+/* écran plein : assistant (aucun administrateur local encore) ou connexion */
+async function afficherAcces(expiree = false, forcerConnexion = false) {
   document.body.classList.add('mode-plein');
   const plein = $('#plein');
   plein.hidden = false;
-  let etat;
-  try { etat = await api('/api/acces/etat', { publique: true }); }
-  catch (e) {
+  let etat, statut = null;
+  try {
+    etat = await api('/api/v1/auth/methods', { publique: true });
+    if (etat.needs_enrollment && !etat.connecte && !forcerConnexion) statut = await api('/api/v1/setup/status', { publique: true });
+  } catch (e) {
     plein.innerHTML = `<div class="plein-erreur">${htmlErreur(e)}<button type="button" class="btn btn-primary" id="b-reessayer">${esc(t('commun.reessayer'))}</button></div>`;
     $('#b-reessayer').addEventListener('click', () => afficherAcces(expiree));
     return;
   }
-  definirLangue(etat.langue);
   if (etat.connecte) { entrerAppli(etat.connecte, _ancreRetour || location.hash); return; }
   const ancre = _ancreRetour || location.hash;
-  const surConnecte = moi => entrerAppli(moi, ancre);
-  document.title = `${t(etat.installe ? 'cnx.titre' : 'wiz.titre_page')} · kyslog`;
-  if (!etat.installe) ecranAssistant(plein, { mode: 'installation', surFin: surConnecte });
-  else ecranConnexion(plein, etat, { ancre, expiree, surConnecte });
+  document.title = `${t(statut ? 'wiz.titre_page' : 'cnx.titre')} · kyslog`;
+  if (statut) ecranAssistant(plein, statut, { methodes: etat, surFin: (moi, vers) => entrerAppli(moi, vers || ancre) });
+  else ecranConnexion(plein, etat, { ancre, expiree, surConnecte: moi => entrerAppli(moi, ancre) });
 }
 
-async function demarrer() {
+function demarrer() {
+  definirLangue(kyLangue.actuelle());
   /* motif d'un refus Keycloak (?erreur=…) : lu une fois, puis retiré de l'URL */
   const qs = new URLSearchParams(location.search);
   const erreur = qs.get('erreur');

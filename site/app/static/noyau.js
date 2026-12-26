@@ -13,7 +13,10 @@ function adresseServeur(reg) {
 }
 /* identité courante (objet de /api/moi) */
 let MOI = null;
-function estAdmin() { return !!(MOI && MOI.role === 'admin'); }
+/* rôles communs (socle § 3.3) : reader ⊂ operator ⊂ admin */
+const NIVEAUX_ROLE = { reader: 1, operator: 2, admin: 3 };
+function aLeRole(role) { return !!(MOI && (NIVEAUX_ROLE[MOI.role] || 0) >= (NIVEAUX_ROLE[role] || 9)); }
+function estAdmin() { return aLeRole('admin'); }
 
 /* nom = mot-clé RFC 5424 (jamais traduit) ; lib = libellé dans la langue de l'interface */
 const GRAVITES = ['emerg', 'alert', 'crit', 'err', 'warning', 'notice', 'info', 'debug']
@@ -133,7 +136,7 @@ function toast(msg, erreur = false) {
 
 /* ------------------------------------------------------------------ API */
 class ErreurApi extends Error {
-  constructor(msg, status) { super(msg); this.status = status; }
+  constructor(msg, status, cle = null, data = null) { super(msg); this.status = status; this.cle = cle; this.data = data; }
 }
 function texteDetail(data, status) {
   if (data && typeof data === 'object' && data.detail !== undefined) {
@@ -145,10 +148,14 @@ function texteDetail(data, status) {
   const connus = [400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504];
   return t('http.erreur', { s: status, lib: t(connus.includes(status) ? `http.${status}` : 'http.autre') });
 }
-/* opts.publique : route d'accès (connexion, assistant) dont le 401 est une réponse métier, pas une session perdue */
+/* Appel de l'API. La langue de l'interface (choix du navigateur) part dans X-Langue : le serveur rédige ses messages
+   d'erreur dans cette langue ({detail, key}). Un 401 « auth.requis » (pas ou plus de session) renvoie à la connexion ;
+   les autres 401 (code TOTP faux, ré-authentification « auth.reauth »…) sont des réponses à afficher.
+   opts.publique : route de connexion ou d'assistant, dont le 401 n'est jamais une session perdue.
+   opts.brut : rend la Response (téléchargement d'un fichier). */
 async function api(chemin, opts = {}) {
   const methode = (opts.method || 'GET').toUpperCase();
-  const o = { method: methode, credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: opts.signal };
+  const o = { method: methode, credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Langue': LANGUE }, signal: opts.signal };
   if (methode !== 'GET') {
     o.headers['X-Requested-With'] = 'kyslog';
     if (opts.body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(opts.body); }
@@ -159,14 +166,16 @@ async function api(chemin, opts = {}) {
     if (e.name === 'AbortError') throw e;
     throw new ErreurApi(t('api.injoignable'), 0);
   }
-  if (r.status === 401 && !opts.publique) {
-    sessionPerdue();   /* app.js : retour à l'écran de connexion, l'ancre courante est conservée */
-    throw new ErreurApi(t('api.session'), 401);
-  }
+  if (opts.brut && r.ok) return r;
   const ct = r.headers.get('content-type') || '';
   let data = null;
   try { data = ct.includes('json') ? await r.json() : await r.text(); } catch (e) { if (e.name === 'AbortError') throw e; data = null; }
-  if (!r.ok) throw new ErreurApi(texteDetail(data, r.status), r.status);
+  const cle = data && typeof data === 'object' ? data.key || null : null;
+  if (r.status === 401 && !opts.publique && (!cle || cle === 'auth.requis')) {
+    sessionPerdue();   /* app.js : retour à l'écran de connexion, l'ancre courante est conservée */
+    throw new ErreurApi(t('api.session'), 401, cle);
+  }
+  if (!r.ok) throw new ErreurApi(texteDetail(data, r.status), r.status, cle, data);
   return data;
 }
 function estAnnulation(e) { return e && e.name === 'AbortError'; }
@@ -251,13 +260,13 @@ async function enCache(cle, dureeMs, fn) {
 }
 async function suggestionsHotes() {
   try {
-    const s = await enCache('sources', 60000, () => api('/api/sources'));
+    const s = await enCache('sources', 60000, () => api('/api/v1/sources'));
     return [...new Set((s || []).map(x => x.hote).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale()));
   } catch (e) { return []; }
 }
 async function suggestionsApplis() {
   try {
-    const s = await enCache('stats7j', 120000, () => api('/api/stats?' + new URLSearchParams({ depuis: isoLocal(new Date(Date.now() - 604800000)) })));
+    const s = await enCache('stats7j', 120000, () => api('/api/v1/stats?' + new URLSearchParams({ depuis: isoLocal(new Date(Date.now() - 604800000)) })));
     return (s.top_applis || []).map(x => x.appli).filter(Boolean).sort((a, b) => a.localeCompare(b, locale()));
   } catch (e) { return []; }
 }
@@ -370,7 +379,7 @@ async function ouvrirDetail(id, apercu) {
   _detailCtrl = new AbortController();
   const corps = $('.detail-body', p);
   let m;
-  try { m = await api(`/api/messages/${encodeURIComponent(id)}`, { signal: _detailCtrl.signal }); }
+  try { m = await api(`/api/v1/messages/${encodeURIComponent(id)}`, { signal: _detailCtrl.signal }); }
   catch (e) {
     if (estAnnulation(e)) return;
     corps.innerHTML = htmlErreur(e);

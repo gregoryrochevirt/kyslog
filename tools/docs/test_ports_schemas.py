@@ -12,6 +12,7 @@ Lancer : python3 -m pytest tools/docs/test_ports_schemas.py
 """
 import importlib.util
 import re
+import os
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -136,7 +137,7 @@ MESURE_JS = """() => {
 def test_textes_dans_leur_boite(chemin):
     sync_playwright = pytest.importorskip('playwright.sync_api').sync_playwright
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM") or None)
         pg = b.new_page(viewport={'width': 1800, 'height': 1200})
         pg.goto(chemin.as_uri())
         mesures = pg.evaluate(MESURE_JS)

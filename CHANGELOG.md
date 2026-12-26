@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.5.0 — 2026-12-26
+
+Common administration model, shared with the other apps of the suite (module `site/app/socle/` +
+`site/app/static/socle/`, reuse guide in `docs/socle.md`).
+
+- **First start**: enrolment code `XXXX-XXXX-XXXX-XXXX` (container logs and `secrets/enroll-code`), then
+  *Administrator account* (default `kyslog-admin`, password ≥ 12 with confirmation), *Two-factor authentication*
+  (QR code and secret shown together, **optional**), *Central access* (Keycloak / Active Directory, optional), *Done*.
+  `KYSLOG_ADMIN_USER`, `KYSLOG_ADMIN_PASSWORD_FILE` (Docker secret, no wizard), `KYSLOG_ADMIN_TOTP`.
+  Console: `docker exec kyslog kyslog-ctl enroll-code [--new] | reset-admin | version`.
+- **Optional TOTP** for local accounts: two-step sign-in (password, then the code when TOTP is on), enable / disable
+  in *My account*, reset by an administrator (QR code at the next sign-in).
+- **Roles** reader ⊂ operator ⊂ admin (Keycloak / AD groups for each; former read-only role migrated to reader);
+  several local accounts with a role each; **API tokens** (Bearer, role, expiry); re-authentication before
+  destructive actions.
+- **Administration menu** in the common order: *Access & security* (moved out of *Settings*), *Settings*, *System*,
+  *Updates* (source GitHub / GitLab / HTTP server / none), *Configuration* (YAML export with or without encrypted
+  secrets, import with field-by-field preview, revisions and revert), *Alerts* (severe messages, silent sources,
+  rejected frames; SMTP relay, Gmail, Microsoft 365 / Outlook.com OAuth 2.0; daily report; rules in *Settings*),
+  *Audit log* (hash-chained, verification), *Ports*. *About* in the sidebar footer and the user menu (*My account*,
+  *Language*, *Theme*, *About*, *Sign out*).
+- **Language chosen by the browser** (first visit: browser language; then *Français / English*, stored per browser),
+  no longer a server setting (`KYSLOG_LANGUE` removed from the deployment kit).
+- **API versioned under `/api/v1/`**; the 1.x paths (`/api/sante`, `/api/reglages`, `/api/acces/*`, `/api/moi`,
+  `/api/a-propos`, `/api/maj`…) still answer during 1.5 with a `Deprecation: true` header and will be removed in the
+  next minor version. Errors carry a stable `key` next to the translated `detail`.
+- Ports page: outbound SMTP and Microsoft OAuth flows added.
+
 ## 1.4.0 — 2026-12-25
 
 - Light theme next to the dark one: system theme detected before the first paint (no flash) and followed live,

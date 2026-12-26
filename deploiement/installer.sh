@@ -3,7 +3,7 @@
 # Usage : ./installer.sh [--source] [adresse-annoncée]
 # Crée .env (depuis .env.exemple) s'il n'existe pas, tire l'image ghcr.io/gregoryrochevirt/kyslog (ou la construit
 # depuis ce dépôt avec --source), démarre la stack, attend le service et affiche l'URL et, au premier démarrage, le
-# code d'installation de l'assistant. Relancé plus tard, il met à jour (pull + recréation du conteneur).
+# code d'enrôlement de l'assistant. Relancé plus tard, il met à jour (pull + recréation du conteneur).
 set -euo pipefail
 cd "$(dirname "$0")"
 FICHIERS=(-f docker-compose.yml)
@@ -36,8 +36,9 @@ echo " ${etat:-?}"
 hote="${KYSLOG_ADRESSE_ANNONCEE:-localhost}"
 echo "Interface : http://${hote}:${KYSLOG_PORT_HTTP:-8080}"
 echo "Syslog    : ${hote}:${KYSLOG_PORT_SYSLOG:-514} (UDP et TCP)"
-code="$(docker exec kyslog cat /data/secrets/code-installation 2>/dev/null || true)"
+code="$(docker exec kyslog cat /data/secrets/enroll-code 2>/dev/null || true)"
 if [ -n "$code" ]; then
-  echo "Premier démarrage — code d'installation : ${code}"
-  echo "(à saisir dans l'assistant de la page d'accueil : il crée le compte administrateur local avec TOTP)"
+  echo "Premier démarrage — code d'enrôlement / enrolment code : ${code}"
+  echo "(à saisir dans l'assistant de la page d'accueil : compte administrateur, double authentification facultative)"
+  echo "Secours / recovery : docker exec kyslog kyslog-ctl reset-admin"
 fi

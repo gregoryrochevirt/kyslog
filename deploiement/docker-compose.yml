@@ -2,7 +2,9 @@
 # Image publique ghcr.io/gregoryrochevirt/kyslog (amd64, arm64). Mise à jour : docker compose pull && docker compose up -d
 # Construire depuis les sources à la place : docker compose -f docker-compose.yml -f docker-compose.source.yml up -d --build
 # Interface : http://<hôte>:${KYSLOG_PORT_HTTP} (mettre un reverse-proxy TLS devant pour un accès hors du réseau local).
-# Premier accès : assistant de premier démarrage, code d'installation affiché par ./installer.sh ou `docker logs kyslog`.
+# Premier accès : assistant de premier démarrage, code d'enrôlement affiché par ./installer.sh ou `docker logs kyslog`
+# (ou compte créé depuis le secret kyslog_admin_password, voir KYSLOG_ADMIN_PASSWORD_FILE). Secours :
+# docker exec kyslog kyslog-ctl reset-admin
 name: kyslog
 services:
   kyslog-init:                       # une fois : donne le dossier de données à l'utilisateur non-root du conteneur
@@ -21,7 +23,10 @@ services:
         condition: service_completed_successfully
     environment:
       TZ: ${TZ:-Europe/Paris}
-      KYSLOG_LANGUE: ${KYSLOG_LANGUE:-en}
+      KYSLOG_ADMIN_USER: ${KYSLOG_ADMIN_USER:-kyslog-admin}
+      KYSLOG_ADMIN_TOTP: ${KYSLOG_ADMIN_TOTP:-false}
+      # mot de passe administrateur : décommenter le secret ci-dessous (fichier hors compose, jamais en clair ici)
+      # KYSLOG_ADMIN_PASSWORD_FILE: /run/secrets/kyslog_admin_password
       KYSLOG_ADRESSE_ANNONCEE: ${KYSLOG_ADRESSE_ANNONCEE:-}
       KYSLOG_PORT_PUBLIE: ${KYSLOG_PORT_SYSLOG:-514}
       KYSLOG_RETENTION_JOURS: ${KYSLOG_RETENTION_JOURS:-30}
@@ -35,9 +40,14 @@ services:
     - ${KYSLOG_ECOUTE_HTTP:-0.0.0.0}:${KYSLOG_PORT_HTTP:-8080}:8080
     - ${KYSLOG_PORT_SYSLOG:-514}:5514/udp
     - ${KYSLOG_PORT_SYSLOG:-514}:5514/tcp
+    # secrets:
+    # - kyslog_admin_password
     mem_limit: 384m
     pids_limit: 128
     cap_drop:
     - ALL
     security_opt:
     - no-new-privileges:true
+# secrets:
+#   kyslog_admin_password:
+#     file: ./kyslog_admin_password      # 12 caractères minimum, chmod 600 ; lu une seule fois au premier démarrage

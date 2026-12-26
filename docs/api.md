@@ -1,15 +1,32 @@
-# kyslog — contrat d'API (2026-12-20)
+# kyslog — contrat d'API (1.5.0, 2026-12-26)
 
 Backend FastAPI (`site/app/`), SPA statique servie par le même processus depuis `site/app/static/`
-(`/` -> `index.html`, `/static/...` -> fichiers). Tout est JSON UTF-8, heures en ISO 8601 avec fuseau (Europe/Paris).
-Accès (v1.1, module `site/app/acces.py`) — sans identité : 401 sur `/api/*` sauf les routes publiques ci-dessous ;
-l'interface (`/`, `/static/*`) est publique. Identités :
-- **passerelle** : en-tête secret `X-Kyslog-Cle` posé par un reverse-proxy SSO (Authelia, Authentik…) -> `admin`, nom = `Remote-User` ;
-- **local** (compte de secours) : créé par l'assistant de premier démarrage, mot de passe + TOTP -> `admin` ;
-- **oidc** (Keycloak) et **ad** (Active Directory, LDAPS) : rôle déduit des groupes (`admin` ou `lecture`).
-Session = cookie `kyslog_session` (HttpOnly, SameSite=Strict, Secure en https), 8 h d'inactivité, 24 h max.
-Rôle `lecture` : GET seulement, et rien sous `/api/acces/*` (403).
-Toute requête qui modifie (PUT/POST/DELETE) exige `X-Requested-With: kyslog` (anti-CSRF), routes publiques comprises.
+(`/` -> `index.html`, `/static/...` -> fichiers). Tout est JSON UTF-8, heures en ISO 8601 avec fuseau.
+Depuis 1.5.0 l'API est versionnée sous **`/api/v1/`** ; les chemins 1.x (`/api/sante`, `/api/reglages`,
+`/api/acces/*`…) restent servis **pendant la version 1.5** avec l'en-tête `Deprecation: true`, puis disparaîtront.
+Le socle commun (accès, audit, configuration, alertes, mises à jour, système) vit dans `site/app/socle/` :
+voir [`socle.md`](socle.md).
+
+## Identités et rôles
+Sans identité : 401 sur `/api/*` sauf les routes publiques (`/api/v1/health`, `/api/v1/auth/*`, `/api/v1/setup/*`,
+`/api/v1/about`) ; l'interface (`/`, `/static/*`) est publique. Rôles emboîtés **reader ⊂ operator ⊂ admin** :
+- `reader` : toute lecture (GET) hors `access`, `config` et `alerts` : messages, direct, stats, sources, réglages,
+  système, mises à jour, audit, ports (règle de la norme, menu § 3.2) ;
+- `operator` : en plus, lancer une vérification des mises à jour et acquitter un problème d'alerte ;
+- `admin` : tout, dont `/api/v1/access/*`, `/api/v1/config/*`, `/api/v1/alerts`, les écritures de réglages.
+
+Identités :
+- **passerelle** : en-tête secret `X-Kyslog-Cle` posé par un reverse-proxy SSO -> `admin`, nom = `Remote-User` ;
+- **local** : comptes locaux (toujours actifs, secours), rôle par compte, TOTP **facultatif** par compte ;
+- **oidc** (Keycloak) et **ad** (Active Directory, LDAPS/StartTLS) : rôle déduit des groupes
+  (`groupes_admin`, `groupes_operateur`, `groupes_lecture`) ;
+- **jeton d'API** : `Authorization: Bearer kyslog_<…>` (rôle et expiration fixés à la création ; pas d'en-tête CSRF).
+
+Session = cookie `kyslog_session` (HttpOnly, SameSite=Strict, Secure en https). Toute requête qui modifie
+(PUT/POST/PATCH/DELETE) avec cookie exige `X-Requested-With: kyslog` (anti-CSRF).
+Langue des réponses : en-tête `X-Langue` (fr|en) envoyé par l'interface (langue du navigateur), sinon
+`Accept-Language`, sinon anglais. Erreurs : `{"detail": "texte traduit", "key": "clé.stable"}` ; une action
+destructive sans réauthentification récente répond 401 `auth.reauth` (redemander le mot de passe ou le code TOTP).
 
 ## Gravités (RFC 5424) et facilités
 gravite 0..7 = emerg, alert, crit, err, warning, notice, info, debug.
@@ -25,44 +42,84 @@ clock, local0..local7.
 ```
 `format` = rfc3164 | rfc5424 | brut. `horodatage` = heure annoncée par l'équipement (peut être null).
 
-## Routes
-| Méthode | Route | Rôle |
-|---|---|---|
-| GET | `/api/sante` | `{ok, version, demarre, recus, rejetes, ecoute:{udp,tcp}}` (sans en-tête secret : healthcheck) |
-| GET | `/api/moi` | `{utilisateur, role: admin\|lecture, role_libelle, source: passerelle\|local\|oidc\|ad\|dev}` |
-| GET | `/api/messages` | recherche. Filtres : `q` (plein texte FTS5 : mots, "phrase", préfixe*, OR, NOT), `hote` (répétable), `appli` (répétable), `ip` , `gravite_max` (0..7, garde gravite <= n), `facilite` (répétable, nom ou numéro), `depuis`, `jusqua` (ISO), `avant_id` (pagination vers le passé), `limite` (1..1000, défaut 200). Réponse `{messages:[...], suivant_avant_id:int|null}` triés du plus récent au plus ancien |
-| GET | `/api/messages/{id}` | un message + `brut` (trame reçue) |
-| GET | `/api/direct` | flux SSE temps réel, mêmes filtres que `/api/messages` (sauf pagination). Événement `message` = objet message JSON ; commentaire `: ping` toutes les 15 s |
-| GET | `/api/stats` | `depuis`, `jusqua` (défaut : dernières 24 h), mêmes filtres. Réponse `{depuis, jusqua, pas_secondes, histogramme:[{t, total, g:[n0..n7]}], par_gravite:[n0..n7], top_hotes:[{hote,n}], top_applis:[{appli,n}], total, debit_minute}` |
-| GET | `/api/sources` | `[{hote, ip_source, premier, dernier, total, erreurs_24h, total_24h}]` (erreurs = gravite <= 3) |
-| GET | `/api/reglages` | `{retention_jours, nb_messages, taille_base_octets, plus_ancien, ecoute:{udp,tcp}, version, adresse_annoncee, langue}` (`langue` = fr\|en, langue de l'interface et des messages d'erreur, défaut `KYSLOG_LANGUE` puis en ; `adresse_annoncee` = IP/nom à donner aux équipements, `KYSLOG_ADRESSE_ANNONCEE`, null si non défini) |
-| PUT | `/api/reglages` | corps partiel `{retention_jours: 1..3650, langue: fr\|en}` -> objet réglages (admin) |
-| GET | `/api/export.csv` | mêmes filtres que `/api/messages`, `limite` jusqu'à 100000, CSV `;` UTF-8 BOM |
-
-## À propos et mises à jour (v1.3)
-| Méthode | Route | Rôle |
-|---|---|---|
-| GET | `/api/a-propos` | `{nom, version, auteurs[], licence ("AGPL-3.0-or-later"), depot, url_depot, url_releases, commande_maj, image, maj: objet maj}` (`commande_maj` = `docker compose pull && docker compose up -d`, `image` = `ghcr.io/<propriétaire>/kyslog`` (tout rôle) |
-| GET | `/api/maj` | `{actuelle, active, derniere, maj_disponible, url, notes, publiee, verifie, erreur}` : dernière release GitHub de `KYSLOG_DEPOT_MAJ` (défaut `gregoryrochevirt/kyslog`, vide = `active:false`), contrôlée au démarrage puis toutes les 6 h ; `erreur` = motif si GitHub injoignable |
-| POST | `/api/maj/verifier` | (admin) contrôle immédiat -> objet maj |
-kyslog ne se met pas à jour seul : l'interface affiche `commande_maj` (à lancer sur l'hôte Docker, dans `deploiement/`).
-
-## Accès (connexion, premier démarrage, Keycloak, Active Directory)
-| Méthode | Route | Public | Rôle |
+## Exploitation (kyslog)
+| Méthode | Route v1 | Alias 1.x | Rôle |
 |---|---|---|---|
-| GET | `/api/acces/etat` | oui | `{installe, local, oidc, ad, passerelle, connecte: objet moi\|null, langue}` : `installe=false` = afficher l'assistant ; `oidc` = bouton « Se connecter avec Keycloak » ; `local\|\|ad` = formulaire identifiant/mot de passe |
-| POST | `/api/acces/connexion` | oui | `{utilisateur, mot_de_passe, totp}` : compte local (TOTP obligatoire) sinon AD (`DOMAINE\\nom`, `nom` ou UPN ; `totp` ignoré). Pose le cookie, renvoie l'objet moi + `ok`. 401 identifiants, 403 aucun groupe autorisé, 429 après 5 échecs en 5 min, 503 annuaire injoignable |
-| POST | `/api/acces/deconnexion` | oui | efface le cookie, `{ok, redirection}` (fin de session Keycloak si connecté par Keycloak) : naviguer vers `redirection` |
-| GET | `/auth/oidc?suivant=/#/…` | oui | redirection 302 vers Keycloak (PKCE) ; retour `/auth/callback` -> 302 vers `suivant`, ou vers `/?erreur=<motif>` en cas de refus (afficher le motif sur la page de connexion) |
-| POST | `/api/acces/installation/debut` | oui | `{code}` (code d'installation des journaux du conteneur ; pas exigé pour un admin déjà connecté qui ajoute un compte local) -> `{jeton, totp_secret, otpauth_uri, qr_svg}` (`qr_svg` = SVG à insérer tel quel, ou null) |
-| POST | `/api/acces/installation/fin` | oui | `{jeton, utilisateur, mot_de_passe (12+), totp}` -> crée le compte local admin, ouvre la session (si personne n'était connecté), renvoie l'objet moi. 422 règles, 400 TOTP faux/expiré (15 min) |
-| GET | `/api/acces/config` | admin | `{oidc:{actif, emetteur, client_id, portees, claim_groupes, claim_utilisateur, groupes_admin[], groupes_lecture[], url_publique, secret_defini}, ad:{actif, serveurs[], starttls, verifier_tls, ca_pem, base_dn, compte_liaison, attribut_utilisateur, groupes_admin[], groupes_lecture[], mot_de_passe_defini}, locaux:[{utilisateur, cree, derniere_connexion}] (epoch s), passerelle}` |
-| PUT | `/api/acces/oidc` | admin | champs partiels de `oidc` + `secret` (absent = inchangé, "" = effacé) -> config. Activer exige émetteur, client_id, secret, ≥ 1 groupe |
-| PUT | `/api/acces/ad` | admin | champs partiels de `ad` + `mot_de_passe` (du compte de liaison, même règle) -> config. `serveurs` = `ldaps://hote:636` (ou `ldap://` + `starttls`). `attribut_utilisateur` ∈ sAMAccountName, userPrincipalName, uid, mail. `ca_pem` = CA de l'annuaire (PEM), vide = magasin système |
-| POST | `/api/acces/oidc/tester` | admin | découverte de l'émetteur enregistré -> `{ok, emetteur, autorisation, secret_defini}` |
-| POST | `/api/acces/ad/tester` | admin | `{utilisateur?, mot_de_passe?}` : liaison du compte de service, puis (si fourni) authentification d'un utilisateur -> `{ok, serveur, liaison, ms, utilisateur?, groupes?[], role?}` |
-| DELETE | `/api/acces/locaux/{utilisateur}` | admin | supprime un compte local (409 si c'est le dernier moyen d'accès) -> config |
+| GET | `/api/v1/health` | `/api/sante` | public : `{ok, version, demarre, recus, rejetes, ecoute:{udp,tcp}, tampon_udp}` (healthcheck) |
+| GET | `/api/v1/messages` | `/api/messages` | reader. Filtres : `q` (FTS5 : mots, "phrase", préfixe*, OR, NOT), `hote` et `appli` (répétables), `ip`, `gravite_max` (0..7), `facilite` (répétable, nom ou numéro), `depuis`, `jusqua` (ISO), `avant_id` (pagination), `limite` (1..1000, défaut 200) -> `{messages:[...], suivant_avant_id}` |
+| GET | `/api/v1/messages/{id}` | `/api/messages/{id}` | reader : un message + `brut` (trame reçue) |
+| GET | `/api/v1/live` | `/api/direct` | reader : flux SSE, mêmes filtres ; événement `message`, commentaire `: ping` toutes les 15 s |
+| GET | `/api/v1/stats` | `/api/stats` | reader : `{depuis, jusqua, pas_secondes, histogramme, par_gravite, top_hotes, top_applis, total, debit_minute}` |
+| GET | `/api/v1/sources` | `/api/sources` | reader : `[{hote, ip_source, premier, dernier, total, erreurs_24h, total_24h}]` |
+| GET | `/api/v1/settings` | `/api/reglages` | reader : `{retention_jours, alerte_gravite_max, alerte_muette_heures, nb_messages, taille_base_octets, plus_ancien, ecoute, version, adresse_annoncee}` |
+| PUT | `/api/v1/settings` | `/api/reglages` | admin : corps partiel `{retention_jours: 1..3650, alerte_gravite_max: -1..7 (-1 = jamais), alerte_muette_heures: 0..8760 (0 = jamais)}` |
+| GET | `/api/v1/export.csv` | `/api/export.csv` | reader : mêmes filtres que messages, `limite` jusqu'à 100000, CSV `;` UTF-8 BOM |
 
-Redirect URI à déclarer dans le client Keycloak : `<url publique>/auth/callback` ; post-logout : `<url publique>/`.
+La langue n'est plus un réglage serveur (1.4 : `langue` dans `/api/reglages`) : elle est choisie par le navigateur.
 
-Erreurs : `{detail: "texte"}` dans la langue réglée (messages écrits en français, traduits en anglais par `site/app/langue.py`) avec 400/401/403/404/422.
+## Connexion et compte
+| Méthode | Route v1 | Alias 1.x | Rôle |
+|---|---|---|---|
+| GET | `/api/v1/auth/methods` | `/api/acces/etat` (forme 1.x) | public : `{local, oidc, ad, passerelle, needs_enrollment, nom, hote, version, connecte}` |
+| POST | `/api/v1/auth/login` | `/api/acces/connexion` (TOTP dans le même appel) | public : `{username, password}` -> objet moi (session ouverte) ou `{etape: "totp"\|"totp_enrolement", ticket, qr_svg?, totp_secret?, otpauth?}` (deuxième écran). 401, 403 aucun groupe, 429 après 5 échecs en 5 min, 503 annuaire injoignable |
+| POST | `/api/v1/auth/totp` | — | public : `{ticket, code}` -> objet moi |
+| POST | `/api/v1/auth/logout` | `/api/acces/deconnexion` | `{ok, redirection}` (fin de session Keycloak si besoin) |
+| GET | `/auth/oidc?suivant=/#/…`, `/auth/callback` | — | redirections Keycloak (PKCE) |
+| GET | `/api/v1/me` | `/api/moi` | `{utilisateur, role, source, totp?, …}` |
+| POST | `/api/v1/me/password` | — | compte local : `{current, password, confirmation}` |
+| POST | `/api/v1/me/totp/start`, `/enable`, `/disable` | — | compte local : activer (QR code + clé, puis code) ou désactiver (code courant) la double authentification |
+
+## Premier démarrage (assistant)
+| Méthode | Route | Rôle |
+|---|---|---|
+| GET | `/api/v1/setup/status` | public : étape courante, compte par défaut (`KYSLOG_ADMIN_USER`, défaut `kyslog-admin`) |
+| POST | `/api/v1/setup/start` | `{code}` : code d'enrôlement `XXXX-XXXX-XXXX-XXXX` (journaux du conteneur, fichier `secrets/enroll-code`) -> session d'assistant |
+| POST | `/api/v1/setup/account` | `{session, username, password, confirmation, totp: bool}` (mot de passe ≥ 12) -> `{qr_svg, totp_secret, otpauth}` si TOTP coché |
+| POST | `/api/v1/setup/totp` | `{session, code}` : active le TOTP |
+| PUT | `/api/v1/setup/access`, POST `/api/v1/setup/access/test` | Keycloak / AD facultatifs (mêmes champs que `/api/v1/access/*`) |
+| POST | `/api/v1/setup/finish` | ouvre la session administrateur, invalide le code |
+Alias 1.x : `/api/acces/installation/debut` et `/fin` (création en un temps, TOTP obligatoire comme en 1.x).
+
+## Accès & sécurité (admin)
+| Méthode | Route v1 | Alias 1.x | Rôle |
+|---|---|---|---|
+| GET | `/api/v1/access` | `/api/acces/config` | `{oidc:{…, groupes_admin[], groupes_operateur[], groupes_lecture[], secret_defini}, ad:{…, mot_de_passe_defini}, locaux:[…], passerelle}` |
+| PUT | `/api/v1/access/oidc` | `/api/acces/oidc` | champs partiels + `secret` (absent = inchangé, "" = effacé) |
+| PUT | `/api/v1/access/ad` | `/api/acces/ad` | champs partiels + `mot_de_passe` du compte de liaison |
+| POST | `/api/v1/access/oidc/test`, `/api/v1/access/ad/test` | `/api/acces/oidc/tester`, `/api/acces/ad/tester` | test de la configuration enregistrée |
+| GET/POST | `/api/v1/access/local` | — | liste / création `{username, password, confirmation, role, totp: bool}` (TOTP coché = QR code à la première connexion) |
+| PATCH | `/api/v1/access/local/{u}` | — | `{role}` |
+| POST | `/api/v1/access/local/{u}/totp/reset` | — | QR code redemandé à la prochaine connexion (réauthentification) |
+| DELETE | `/api/v1/access/local/{u}` | `/api/acces/locaux/{u}` | réauthentification ; 409 si c'est le dernier administrateur |
+| GET/POST | `/api/v1/access/tokens` | — | jetons d'API `{name, role, days}` -> le jeton n'est montré qu'une fois |
+| DELETE | `/api/v1/access/tokens/{id}` | — | révocation |
+
+## Administration
+| Méthode | Route v1 | Alias 1.x | Rôle |
+|---|---|---|---|
+| GET | `/api/v1/system` | — | reader : machine (nom, adresse annoncée, OS, noyau, charge, mémoire, heure, fuseau, NTP), certificat HTTPS (reverse-proxy) |
+| GET | `/api/v1/updates` | `/api/maj` | reader : `{actuelle, active, source, derniere, maj_disponible, url, notes, publiee, verifie, erreur}` |
+| POST | `/api/v1/updates/check` | `/api/maj/verifier` | operator : contrôle immédiat |
+| PUT | `/api/v1/updates/source` | — | admin : `{type: github\|gitlab\|http\|aucune, depot, url, projet}` |
+| GET | `/api/v1/about` | `/api/a-propos` | public : `{nom, version, auteurs, licence, depot, url_depot, url_releases, commande_maj, image, maj}` |
+| GET | `/api/v1/ports` | — | reader : données de la page Ports |
+| GET | `/api/v1/audit` | — | reader : journal d'audit chaîné (SHA-256) : `filtre`, `q`, `avant_id`, `limite` (1..1000) |
+| GET | `/api/v1/audit/verify` | — | vérifie la chaîne  |
+| GET | `/api/v1/config/schema` | — | admin (toute la configuration) : sections exportables (`access`, `alerts`, `updates`, `settings`) |
+| GET/POST | `/api/v1/config/export` | — | YAML sans secrets (GET) ou avec secrets chiffrés par une phrase de passe ≥ 12 (POST, scrypt + AES-GCM, réauthentification) |
+| POST | `/api/v1/config/preview` | — | différences champ par champ d'un fichier importé |
+| POST | `/api/v1/config/apply` | — | applique (réauthentification), crée une révision ; retour arrière si une section échoue |
+| GET | `/api/v1/config/revisions`, POST `/api/v1/config/revisions/{id}/revert` | — | historique et annulation |
+| GET/PUT | `/api/v1/alerts` | — | admin (toutes les alertes) : problèmes en cours + serveur d'envoi (relais SMTP, Gmail, Microsoft 365, Outlook.com), destinataires, langue, rapport du jour |
+| PUT | `/api/v1/alerts/secret` | — | mot de passe SMTP (jamais relu) |
+| POST | `/api/v1/alerts/test` | — | e-mail de test |
+| POST | `/api/v1/alerts/oauth/start`, `/finish`, DELETE `/api/v1/alerts/oauth` | — | OAuth 2.0 Microsoft (code d'appareil, XOAUTH2) |
+| POST | `/api/v1/alerts/problems/{cle}/ack` | — | operator : acquitter un problème |
+
+Problèmes détectés chaque minute par kyslog : messages de gravité ≤ `alerte_gravite_max` des 15 dernières minutes,
+sources muettes depuis `alerte_muette_heures` (vues dans les 7 derniers jours), trames rejetées.
+
+## Console du conteneur
+`docker exec kyslog kyslog-ctl enroll-code [--new]` (affiche / régénère le code d'enrôlement),
+`kyslog-ctl reset-admin` (secours : supprime les comptes locaux administrateurs, invalide les sessions et affiche un nouveau code d'enrôlement ; l'assistant revient),
+`kyslog-ctl version`.

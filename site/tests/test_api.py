@@ -93,9 +93,11 @@ def test_stats_sources(client):
 
 
 def test_reglages(client):
-    assert client.get("/api/reglages").json()["retention_jours"] == 30
-    assert client.put("/api/reglages", json={"retention_jours": 7}).status_code == 403
-    r = client.put("/api/reglages", json={"retention_jours": 7}, headers={"X-Requested-With": "kyslog"})
+    assert client.get("/api/v1/settings").json()["retention_jours"] == 30
+    assert client.put("/api/v1/settings", json={"retention_jours": 7}).status_code == 403
+    r = client.put("/api/v1/settings", json={"retention_jours": 7, "alerte_muette_heures": 12},
+                   headers={"X-Requested-With": "kyslog"})
+    assert r.json()["alerte_muette_heures"] == 12
     assert r.status_code == 200 and r.json()["retention_jours"] == 7 and r.json()["nb_messages"] == 4
     assert client.put("/api/reglages", json={"retention_jours": 0},
                       headers={"X-Requested-With": "kyslog"}).status_code == 422
@@ -106,40 +108,50 @@ def test_export(client):
     assert r.status_code == 200 and r.text.count("\n") == 5 and "srv02" in r.text
 
 
-def test_langue(client):
-    x = {"X-Requested-With": "kyslog"}
-    assert client.get("/api/reglages").json()["langue"] in ("fr", "en")
-    assert client.put("/api/reglages", json={"langue": "de"}, headers=x).status_code == 422
-    assert client.put("/api/reglages", json={"langue": "en"}, headers=x).json()["langue"] == "en"
-    assert client.get("/api/messages", params={"gravite_max": 9}).json()["detail"] == "gravite_max: 0 to 7"
-    assert client.get("/api/messages/999999").json()["detail"] == "message not found (purged by retention?)"
-    assert client.put("/api/reglages", json={"langue": "fr"}, headers=x).json()["langue"] == "fr"
-    assert client.get("/api/messages", params={"gravite_max": 9}).json()["detail"] == "gravite_max : 0 à 7"
+def test_langue_du_navigateur(client):
+    """Langue choisie par le navigateur (en-tête X-Langue, sinon Accept-Language), plus de réglage serveur."""
+    assert client.get("/api/v1/messages", params={"gravite_max": 9}, headers={"X-Langue": "en"}).json()["detail"] == \
+        "gravite_max: 0 to 7"
+    assert client.get("/api/v1/messages/999999", headers={"Accept-Language": "en-GB,en;q=0.8"}).json()["detail"] == \
+        "message not found (purged by retention?)"
+    assert client.get("/api/v1/messages", params={"gravite_max": 9}, headers={"X-Langue": "fr"}).json()["detail"] == \
+        "gravite_max : 0 à 7"
+    r = client.put("/api/v1/settings", json={"retention_jours": 0}, headers={"X-Requested-With": "kyslog", "X-Langue": "en"})
+    assert r.json()["detail"] == "retention_jours: integer from 1 to 3650"
+    assert "langue" not in client.get("/api/v1/settings").json()
 
 
 def test_traductions_completes():
-    """Chaque message d'erreur du serveur a sa traduction anglaise."""
+    """Chaque message d'erreur de kyslog a sa traduction anglaise ; chaque clé du socle existe en FR et EN."""
     import re
     from pathlib import Path
     from app.langue import traduire
-    src = "".join(p.read_text() for p in Path(__file__).parent.parent.joinpath("app").glob("*.py"))
-    fixes = set(re.findall(r'(?:HTTPException\(\d+, |Refus\(\d+, |erreur\()"([^"{]+)"', src))
+    from app.socle.messages import MESSAGES
+    app_dir = Path(__file__).parent.parent.joinpath("app")
+    src = "".join(p.read_text() for p in app_dir.glob("*.py"))
+    fixes = set(re.findall(r'HTTPException\(\d+, "([^"{]+)"', src))
     manquants = [m for m in fixes if not m.endswith("(") and traduire(m, "en") == m]
-    assert traduire("aucun groupe AD autorisé pour kyslog (gg-a, gg-b)", "en") == \
-        "no Active Directory group allowed for kyslog (gg-a, gg-b)"
     assert not manquants, manquants
+    socle = "".join(p.read_text() for p in app_dir.joinpath("socle").glob("*.py"))
+    cles = set(re.findall(r'Refus\(\d+, "([a-z_]+\.[a-z_0-9]+)"', socle))
+    assert cles and not (cles - MESSAGES.keys()), cles - MESSAGES.keys()
+    assert all(fr and en and fr != en for fr, en in MESSAGES.values())
 
 
 def test_a_propos(client):
-    j = client.get("/api/a-propos").json()
+    from fastapi.testclient import TestClient
+    from app import main
+    j = TestClient(main.app).get("/api/v1/about").json()                        # sans session
     assert j["nom"] == "kyslog" and j["auteurs"] == ["Gregory Roche", "Claude Code"] and j["maj"]["active"] is False
-    assert client.post("/api/maj/verifier", headers={"X-Requested-With": "kyslog"}).json()["actuelle"] == j["version"]
+    assert j["licence"] == "AGPL-3.0-or-later"
+    assert client.post("/api/v1/updates/check", headers={"X-Requested-With": "kyslog"}).json()["actuelle"] == j["version"]
+    assert client.get("/api/a-propos").json()["version"] == j["version"]       # alias 1.x
 
 
 def test_maj_github(monkeypatch):
     import asyncio
     import httpx
-    from app import maj
+    from app.socle import maj
 
     def faux(req):
         assert req.url.path == "/repos/o/r/releases/latest"

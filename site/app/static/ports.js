@@ -1,4 +1,4 @@
-/* kyslog — écran « Ports » (Aide › Ports) : flux réseau (tableau), schémas de déploiement, règles de pare-feu.
+/* kyslog — écran « Ports » (Administration › Ports) : flux réseau (tableau), schémas de déploiement, règles de pare-feu.
    Données et SVG générés par tools/docs/schema-ports.py dans ports-data.js (window.PORTS_DATA, FR et EN) ; les
    couleurs des schémas viennent des variables --ps-* ci-dessous (styles.css, .ports-ecran). En tête : les ports
    réellement ouverts par cette instance (/api/reglages, ecoute). */
@@ -25,7 +25,7 @@ function ecranPorts(app, ctx) {
         <button type="button" class="btn btn-sm copier" data-pf="${i}">${esc(t('commun.copier'))}</button></div>`).join('')}</div></section>` : ''}
   </div>`;
   $$('[data-pf]', app).forEach(b => b.addEventListener('click', () => copier(D.parefeu[+b.dataset.pf].code)));
-  api('/api/reglages', { signal: ctx.signal }).then(reg => {
+  api('/api/v1/settings', { signal: ctx.signal }).then(reg => {
     if (!ctx.actif()) return;
     const ec = reg.ecoute || {};
     const p = [];

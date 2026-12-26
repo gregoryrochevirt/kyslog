@@ -135,10 +135,10 @@ function ecranTableau(app, ctx) {
     const pd = new URLSearchParams({ depuis: isoLocal(depuis) });
     const pe = new URLSearchParams({ gravite_max: '3', limite: '12', depuis: isoLocal(depuis) });
     const [rs, rsrc, rreg, rerr] = await Promise.allSettled([
-      api('/api/stats?' + pd, { signal: ctx.signal }),
-      api('/api/sources', { signal: ctx.signal }),
-      api('/api/reglages', { signal: ctx.signal }),
-      api('/api/messages?' + pe, { signal: ctx.signal }),
+      api('/api/v1/stats?' + pd, { signal: ctx.signal }),
+      api('/api/v1/sources', { signal: ctx.signal }),
+      api('/api/v1/settings', { signal: ctx.signal }),
+      api('/api/v1/messages?' + pe, { signal: ctx.signal }),
     ]);
     if (!ctx.actif()) return;
     const echecs = [rs, rsrc, rreg, rerr].filter(r => r.status === 'rejected' && !estAnnulation(r.reason));
@@ -187,7 +187,7 @@ function ecranTableau(app, ctx) {
       cartes.push(`<a class="kpi" href="#/sources"><div class="top">${esc(t('kpi.sources'))} (${esc(per.lib)})</div><div class="big">${esc(nf(actives))}<span class="unite">/ ${esc(nf(sources.length))}</span></div><div class="sub${muettes ? ' warn-txt' : ''}">${esc(muettes ? tn('kpi.muettes', muettes, { n: nf(muettes) }) : t('kpi.aucune_muette'))}</div></a>`);
     } else cartes.push(`<div class="kpi"><div class="top">${esc(t('kpi.sources'))}</div><div class="big">—</div><div class="sub">${esc(t('commun.indisponible'))}</div></div>`);
     if (reg) {
-      const [o, f] = estAdmin() ? ['<a class="kpi" href="#/reglages">', '</a>'] : ['<div class="kpi">', '</div>'];   /* rôle lecture : pas de Réglages */
+      const [o, f] = estAdmin() ? ['<a class="kpi" href="#/settings">', '</a>'] : ['<div class="kpi">', '</div>'];   /* rôle lecture : pas de Réglages */
       cartes.push(`${o}<div class="top">${esc(t('kpi.taille'))}</div><div class="big">${esc(octets(reg.taille_base_octets))}</div><div class="sub">${esc(t('kpi.taille_sous', { n: nf(reg.nb_messages), j: nf(reg.retention_jours) }))}</div>${f}`);
     }
     else cartes.push(`<div class="kpi"><div class="top">${esc(t('kpi.taille'))}</div><div class="big">—</div><div class="sub">${esc(t('commun.indisponible'))}</div></div>`);
@@ -287,7 +287,7 @@ function ecranJournaux(app, ctx) {
   $('#b-csv').addEventListener('click', e => {
     const p = filtresVersApi(f);
     p.set('limite', '100000');
-    e.currentTarget.href = '/api/export.csv?' + p.toString();
+    e.currentTarget.href = '/api/v1/export.csv?' + p.toString();
   });
   $('#c-retour').addEventListener('change', e => {
     localStorage.setItem('kyslog.retour', e.target.checked ? '1' : '0');
@@ -317,7 +317,7 @@ function ecranJournaux(app, ctx) {
     p.set('limite', '200');
     if (avantId !== null) p.set('avant_id', String(avantId));
     let r;
-    try { r = await api('/api/messages?' + p, { signal: ctx.signal }); }
+    try { r = await api('/api/v1/messages?' + p, { signal: ctx.signal }); }
     catch (e) {
       enCours = false;
       if (estAnnulation(e) || !ctx.actif()) return;
@@ -392,7 +392,7 @@ function ecranDirect(app, ctx) {
   });
 
   const cons = $('#console');
-  const url = '/api/direct' + (() => { const p = filtresVersApi(f, { sansPeriode: true }).toString(); return p ? '?' + p : ''; })();
+  const url = '/api/v1/live' + (() => { const p = filtresVersApi(f, { sansPeriode: true }).toString(); return p ? '?' + p : ''; })();
   let es = null, etat = 'connexion', tentative = 0, minReco = null, recoA = 0;
   let pause = false, auto = true, recus = 0, recusSec = 0, debit = 0, affichees = 0;
   let tampon = [], attente = [], rafPrevu = false;
@@ -480,7 +480,7 @@ function ecranDirect(app, ctx) {
     recoA = Date.now() + delai * 1000;
     majEtat('coupe');
     /* un flux fermé peut venir d'une session expirée : vérification avant de relancer */
-    api('/api/moi', { signal: ctx.signal }).catch(e => {
+    api('/api/v1/me', { signal: ctx.signal }).catch(e => {
       if (e.status === 401) { clearTimeout(minReco); majEtat('session'); }
     });
     minReco = setTimeout(connecter, delai * 1000);
@@ -615,7 +615,7 @@ function ecranSources(app, ctx) {
   }
   async function charger() {
     try {
-      const r = await api('/api/sources', { signal: ctx.signal });
+      const r = await api('/api/v1/sources', { signal: ctx.signal });
       if (!ctx.actif()) return;
       donnees = Array.isArray(r) ? r : [];
       kpis();
@@ -633,21 +633,14 @@ function ecranSources(app, ctx) {
 
 /* ================================================================== 5. réglages */
 function ecranReglages(app, ctx) {
-  const onglet = ctx.params.get('onglet') === 'acces' ? 'acces' : 'general';
+  /* réglages propres à kyslog (socle § 3.3 point 2) : l'accès, la langue et l'administration commune n'y sont plus */
   app.innerHTML = `
     <div class="ph"><div class="ph-txt"><h1>${esc(t('ecran.reglages'))}</h1><span class="releve" id="releve"></span></div></div>
-    <nav class="onglets" aria-label="${esc(t('reglages.onglets'))}">
-      <a href="#/reglages"${onglet === 'general' ? ' class="on" aria-current="page"' : ''}>${esc(t('reglages.general'))}</a>
-      <a href="#/reglages?onglet=acces"${onglet === 'acces' ? ' class="on" aria-current="page"' : ''}>${esc(t('reglages.acces'))}</a>
-    </nav>
-    <div id="r-zone"></div>`;
-  if (onglet === 'acces') { ecranAcces($('#r-zone'), ctx); return; }
-  $('#r-zone').innerHTML = `
     <div class="grille grille-2">
       <section class="card"><div class="card-head">${ICO.horloge}<span class="card-title">${esc(t('reglages.conservation'))}</span></div>
         <div class="card-body" id="r-retention">${htmlChargement()}</div></section>
-      <section class="card"><div class="card-head">${ICO.langue}<span class="card-title">Langue / Language</span></div>
-        <div class="card-body" id="r-langue">${htmlChargement()}</div></section>
+      <section class="card"><div class="card-head">${ICO.alerte}<span class="card-title">${esc(t('reglages.alertes'))}</span></div>
+        <div class="card-body" id="r-alertes">${htmlChargement()}</div></section>
     </div>
     <div class="grille grille-2">
       <section class="card"><div class="card-head">${ICO.base}<span class="card-title">${esc(t('reglages.base'))}</span></div>
@@ -685,7 +678,7 @@ function ecranReglages(app, ctx) {
       const bt = $('button[type="submit"]', e.currentTarget);
       bt.disabled = true;
       try {
-        const r = await api('/api/reglages', { method: 'PUT', body: { retention_jours: n }, signal: ctx.signal });
+        const r = await api('/api/v1/settings', { method: 'PUT', body: { retention_jours: n }, signal: ctx.signal });
         if (!ctx.actif()) return;
         base(r);
         $('#i-ret').value = r.retention_jours;
@@ -697,25 +690,35 @@ function ecranReglages(app, ctx) {
       } finally { bt.disabled = false; }
     });
   }
-  /* langue de l'interface : réglage global (serveur) ; changement = PUT puis rechargement propre */
-  function langue(reg) {
-    const z = $('#r-langue');
-    const admin = estAdmin();
-    z.innerHTML = `<form class="form-ligne" id="f-langue" novalidate>
-        <div class="champ"><label for="i-langue">${esc(t('langue.libelle'))}</label>
-          <select class="input" id="i-langue"${admin ? '' : ' disabled'}>${LANGUES.map(l => `<option value="${l.code}"${l.code === (reg.langue || LANGUE) ? ' selected' : ''}>${esc(l.nom)}</option>`).join('')}</select></div>
-        <button class="btn btn-primary" type="submit"${admin ? '' : ' disabled'}>${esc(t('commun.enregistrer'))}</button>
+  /* règles d'alerte : évaluées par le socle (Administration › Alertes envoie les e-mails) */
+  function alertes(reg) {
+    const z = $('#r-alertes');
+    z.innerHTML = `<form class="form-pile" id="f-al" novalidate>
+        <div class="form-2">
+          <div class="champ"><label for="i-alg">${esc(t('reglages.al_gravite'))}</label>
+            <select class="input" id="i-alg"><option value="-1"${reg.alerte_gravite_max === -1 ? ' selected' : ''}>${esc(t('reglages.al_gravite_jamais'))}</option>
+              ${GRAVITES.map(g => `<option value="${g.n}"${g.n === reg.alerte_gravite_max ? ' selected' : ''}>${g.n} · ${esc(g.nom)} (${esc(g.lib)})</option>`).join('')}</select></div>
+          <div class="champ"><label for="i-alm">${esc(t('reglages.al_muette'))}</label>
+            <input class="input" id="i-alm" type="number" min="0" max="8760" step="1" value="${esc(reg.alerte_muette_heures)}"></div>
+        </div>
+        <div class="form-erreur" id="e-al" role="alert"></div>
+        <div class="btn-ligne"><button class="btn btn-primary" type="submit">${esc(t('commun.enregistrer'))}</button></div>
       </form>
-      <div class="form-erreur" id="e-langue" role="alert"></div>
-      <div class="note">${ICO.info}<span>${esc(t(admin ? 'langue.note' : 'langue.note_lecture'))}</span></div>`;
-    $('#f-langue').addEventListener('submit', async e => {
+      <div class="note">${ICO.info}<span>${esc(t('reglages.al_note'))}</span></div>`;
+    $('#f-al').addEventListener('submit', async e => {
       e.preventDefault();
-      const err = $('#e-langue');
+      const err = $('#e-al');
       err.textContent = '';
+      const v = $('#i-alm').value.trim();
+      if (!/^\d+$/.test(v) || Number(v) > 8760) { err.textContent = t('reglages.al_err'); return; }
       const bt = $('button[type="submit"]', e.currentTarget);
       bt.disabled = true;
-      try { await changerLangue($('#i-langue').value); }
-      catch (ex) { if (!estAnnulation(ex)) err.textContent = t('commun.refuse', { e: ex.message }); bt.disabled = false; }
+      try {
+        await api('/api/v1/settings', { method: 'PUT', body: { alerte_gravite_max: Number($('#i-alg').value), alerte_muette_heures: Number(v) }, signal: ctx.signal });
+        toast(t('reglages.al_ok'));
+      } catch (ex) {
+        if (!estAnnulation(ex)) err.textContent = t('commun.refuse', { e: ex.message });
+      } finally { bt.disabled = false; }
     });
   }
   function service(reg, sante) {
@@ -779,16 +782,16 @@ function ecranReglages(app, ctx) {
     });
   }
   async function charger() {
-    const [rr, rs] = await Promise.allSettled([api('/api/reglages', { signal: ctx.signal }), api('/api/sante', { signal: ctx.signal })]);
+    const [rr, rs] = await Promise.allSettled([api('/api/v1/settings', { signal: ctx.signal }), api('/api/v1/health', { signal: ctx.signal })]);
     if (!ctx.actif()) return;
     if (rr.status === 'rejected') {
       if (estAnnulation(rr.reason)) return;
-      ['#r-retention', '#r-langue', '#r-base', '#r-service', '#r-recettes'].forEach(s => { $(s).innerHTML = htmlErreur(rr.reason); });
+      ['#r-retention', '#r-alertes', '#r-base', '#r-service', '#r-recettes'].forEach(s => { $(s).innerHTML = htmlErreur(rr.reason); });
       return;
     }
     const reg = rr.value;
     retention(reg);
-    langue(reg);
+    alertes(reg);
     base(reg);
     service(reg, rs.status === 'fulfilled' ? rs.value : null);
     recettes(reg);

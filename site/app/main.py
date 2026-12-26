@@ -1,8 +1,11 @@
 """kyslog — serveur syslog maison : réception UDP/TCP, stockage SQLite/FTS5, API + SPA (contrat : docs/api.md).
 
-Accès (module acces) : en-tête secret d'un reverse-proxy SSO, compte local de secours (assistant de premier
-démarrage), Keycloak/OIDC ou Active Directory, paramétrables dans Réglages › Accès. Sans identité : 401 sur l'API
-(les fichiers de l'interface, /api/sante et les routes de connexion restent publics). Rôles : admin / lecture.
+Administration commune (package `socle`, docs/socle.md) : premier démarrage (code d'enrôlement, compte
+administrateur, TOTP facultatif, accès centralisé), Accès & sécurité (Keycloak, Active Directory, comptes locaux,
+jetons d'API, passerelle SSO), Système, Mises à jour, Configuration, Alertes, Journal d'audit, Ports, À propos.
+API : /api/v1/* ; les chemins 1.x (/api/messages, /api/reglages, /api/acces/*…) restent servis en alias pendant
+la version 1.5 (en-tête Deprecation). Sans identité : 401 sur l'API (les fichiers de l'interface, /api/v1/health et
+les routes de connexion restent publics). Rôles : reader / operator / admin.
 """
 from __future__ import annotations
 
@@ -14,42 +17,51 @@ import logging
 import os
 import sqlite3
 import time
-import urllib.parse
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .acces import COOKIE, DUREE_MAX, Acces, Refus
-from .analyse import FUSEAU, facilite_num
-from .langue import LANGUES, traduire
-from .maj import Maj
+from .analyse import FUSEAU, GRAVITES, facilite_num
 from .base import COLONNES, Base, Filtres, iso, ligne_vers_dict
+from .langue import traduire
+from .socle import Appli, Socle
+from .socle.routes import langue, lire_ports_js
 
-VERSION = "1.4.0"
-CLE = os.environ.get("KYSLOG_CLE_PASSERELLE", "")
-SANS_CLE = os.environ.get("KYSLOG_SANS_CLE", "") == "1"          # développement local uniquement
+VERSION = "1.5.0"
 DONNEES = Path(os.environ.get("KYSLOG_DONNEES", "/data"))
 PORT_UDP = int(os.environ.get("KYSLOG_PORT_UDP", "5514"))
 PORT_TCP = int(os.environ.get("KYSLOG_PORT_TCP", "5514"))
 PORT_PUBLIE = os.environ.get("KYSLOG_PORT_PUBLIE", "514")          # port annoncé dans l'UI (côté hôte)
 ADRESSE = os.environ.get("KYSLOG_ADRESSE_ANNONCEE", "")             # IP/nom à configurer sur les équipements (UI)
-LANGUE_DEFAUT = os.environ.get("KYSLOG_LANGUE", "en") if os.environ.get("KYSLOG_LANGUE", "en") in LANGUES else "en"
-DEPOT_MAJ = os.environ.get("KYSLOG_DEPOT_MAJ", "gregoryrochevirt/kyslog")   # vide = pas de vérification
 RETENTION_DEFAUT = int(os.environ.get("KYSLOG_RETENTION_JOURS", "30"))
+os.environ.setdefault("KYSLOG_DEPOT_MAJ", "gregoryrochevirt/kyslog")    # vide = pas de vérification
 STATIQUE = Path(__file__).parent / "static"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("kyslog")
 
+TITRES_ALERTES = {
+    "graves": ("{n} message(s) de gravité ≤ {g} ({nom}) en 15 min : {hotes}",
+               "{n} message(s) of severity ≤ {g} ({nom}) in 15 min: {hotes}"),
+    "muette": ("Source muette depuis {h} h : {hote} ({ip})", "Source silent for {h} h: {hote} ({ip})"),
+    "rejetes": ("{n} trame(s) rejetée(s) depuis le démarrage (file pleine ou trame trop longue)",
+                "{n} frame(s) rejected since start (queue full or frame too long)"),
+}
+REGLAGES_DEFAUT = {"retention_jours": RETENTION_DEFAUT, "alerte_gravite_max": 2, "alerte_muette_heures": 0}
+
+
+def _appli() -> Appli:
+    return Appli.depuis_env("kyslog", VERSION, base=DONNEES / "kyslog.sqlite")
+
 
 async def _retention(app: FastAPI) -> None:
     while True:
         try:
-            jours = int(app.state.base.reglage("retention_jours", str(RETENTION_DEFAUT)))
+            jours = reglages_kyslog()["retention_jours"]
             n = await asyncio.to_thread(app.state.base.purger, time.time() - jours * 86400)
             if n:
                 log.info("rétention %d j : %d messages supprimés", jours, n)
@@ -60,83 +72,137 @@ async def _retention(app: FastAPI) -> None:
 
 @asynccontextmanager
 async def cycle(app: FastAPI):
-    app.state.base = Base(DONNEES / "kyslog.sqlite")
-    app.state.acces = Acces(app.state.base, DONNEES, CLE, SANS_CLE)
-    app.state.demarre = time.time()
+    app.state.base = base
+    socle.demarre = app.state.demarre = time.time()
+    if socle.migration:
+        log.info("migration 1.x -> socle : %s", ", ".join(socle.migration))
     from .reception import Reception
     app.state.reception = Reception(app.state.base)
     await app.state.reception.demarrer("0.0.0.0", PORT_UDP, PORT_TCP)
-    tache = asyncio.create_task(_retention(app))
-    app.state.maj = Maj(VERSION, DEPOT_MAJ)
-    tache_maj = asyncio.create_task(app.state.maj.boucle())
+    taches = [asyncio.create_task(_retention(app)), asyncio.create_task(socle.maj.boucle()),
+              asyncio.create_task(socle.alertes.boucle())]
     yield
-    tache.cancel()
-    tache_maj.cancel()
+    for t in taches:
+        t.cancel()
     await app.state.reception.arreter()
     app.state.base.fermer()
 
 
 app = FastAPI(title="kyslog", docs_url=None, redoc_url=None, openapi_url=None, lifespan=cycle)
-
-
-def langue() -> str:
-    try:
-        v = app.state.base.reglage("langue", LANGUE_DEFAUT)
-    except AttributeError:
-        return LANGUE_DEFAUT
-    return v if v in LANGUES else LANGUE_DEFAUT
-
-
-def erreur(detail: str, code: int) -> JSONResponse:
-    return JSONResponse({"detail": traduire(detail, langue())}, status_code=code)
+DONNEES.mkdir(parents=True, exist_ok=True)
+base = Base(DONNEES / "kyslog.sqlite")          # avant le socle : auto_vacuum n'agit qu'à la création du fichier
+socle = Socle(_appli(), TITRES_ALERTES)
+socle.publiques |= {"/api/v1/health", "/api/sante"}
+socle.alias_1x |= {"/api/sante", "/api/messages", "/api/direct", "/api/stats", "/api/sources", "/api/reglages",
+                   "/api/export.csv"}
+socle.regles.append((("GET",), "/api/v1/settings", "reader"))     # pied de colonne et Ports : lecture pour tous
 
 
 @app.exception_handler(HTTPException)
 async def erreur_http(request: Request, e: HTTPException):
-    rep = erreur(e.detail, e.status_code) if isinstance(e.detail, str) else \
-        JSONResponse({"detail": e.detail}, status_code=e.status_code)
+    rep = JSONResponse({"detail": traduire(e.detail, langue())}, status_code=e.status_code) \
+        if isinstance(e.detail, str) else JSONResponse({"detail": e.detail}, status_code=e.status_code)
     for k, v in (e.headers or {}).items():
         rep.headers[k] = v
     return rep
 
 
-PUBLIQUES = {"/api/sante", "/api/acces/etat", "/api/acces/connexion", "/api/acces/installation/debut",
-             "/api/acces/installation/fin", "/api/acces/deconnexion", "/auth/oidc", "/auth/callback"}
+socle.installer(app)
 
 
-def _https(request: Request) -> bool:
-    return (request.headers.get("x-forwarded-proto") or request.url.scheme) == "https"
+def route(methode: str, *chemins: str):
+    def deco(f):
+        for c in chemins:
+            app.add_api_route(c, f, methods=[methode])
+        return f
+    return deco
 
 
-def poser_cookie(rep: Response, request: Request, valeur: str) -> None:
-    rep.set_cookie(COOKIE, valeur, httponly=True, secure=_https(request), samesite="strict", max_age=DUREE_MAX,
-                   path="/")
+# --- réglages propres à kyslog (page Réglages) : rétention, règles d'alerte ---
+def reglages_kyslog() -> dict:
+    r = dict(REGLAGES_DEFAUT)
+    r.update(socle.stock.reglage("kyslog", {}) or {})
+    ancien = socle.stock.lire("SELECT valeur FROM reglages WHERE cle='retention_jours'") \
+        if "retention_jours" not in (socle.stock.reglage("kyslog", {}) or {}) else []   # table créée par Base
+    if ancien:                                   # 1.x : rétention dans la table reglages de kyslog
+        r["retention_jours"] = int(ancien[0][0])
+    return r
 
 
-@app.middleware("http")
-async def garde(request: Request, suite):
-    chemin = request.url.path
-    request.state.identite = None
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-requested-with") != "kyslog":
-        return erreur("en-tête X-Requested-With: kyslog requis", 403)
-    renouveler = None
-    if chemin.startswith("/api/") and chemin not in PUBLIQUES:
-        ident, renouveler = await asyncio.to_thread(app.state.acces.identifier, request.headers, request.cookies)
-        if ident is None:
-            return erreur("non authentifié", 401)
-        if ident.role != "admin" and (request.method not in ("GET", "HEAD") or chemin.startswith("/api/acces/")):
-            return erreur("droit insuffisant (rôle administrateur requis)", 403)
-        request.state.identite = ident
-    rep = await suite(request)
-    if renouveler:
-        poser_cookie(rep, request, renouveler)
-    rep.headers.setdefault("X-Content-Type-Options", "nosniff")
-    rep.headers.setdefault("X-Frame-Options", "DENY")
-    rep.headers.setdefault("Referrer-Policy", "same-origin")
-    rep.headers.setdefault("Content-Security-Policy",
-                           "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-                           "script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
-    return rep
+def poser_reglages_kyslog(corps: dict) -> dict:
+    r = reglages_kyslog()
+    for k, lo, hi in (("retention_jours", 1, 3650), ("alerte_gravite_max", -1, 7), ("alerte_muette_heures", 0, 8760)):
+        if k in corps:
+            v = corps[k]
+            if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
+                raise HTTPException(422, f"{k} : entier de {lo} à {hi}")
+            r[k] = v
+    socle.stock.poser("kyslog", r)
+    return r
+
+
+socle.config.section("settings", reglages_kyslog, poser_reglages_kyslog,
+                     {"retention_jours": "1-3650", "alerte_gravite_max": "-1 (jamais) à 7",
+                      "alerte_muette_heures": "0 (jamais) à 8760"})
+socle.ports = lambda: {**lire_ports_js(STATIQUE / "ports-data.js"),
+                       "ecoute": {"udp": int(PORT_PUBLIE), "tcp": int(PORT_PUBLIE)}}
+
+
+# --- alertes : problèmes calculés sur les messages reçus, rapport du jour ---
+def _problemes() -> list[dict]:
+    r = reglages_kyslog()
+    con = app.state.base.lecteur()
+    sortie = []
+    try:
+        now = time.time()
+        g = r["alerte_gravite_max"]
+        if g >= 0:
+            lignes = con.execute("SELECT hote, COUNT(*) FROM messages WHERE recu >= ? AND gravite <= ? GROUP BY hote "
+                                 "ORDER BY 2 DESC", (now - 900, g)).fetchall()
+            n = sum(x[1] for x in lignes)
+            if n:
+                sortie.append({"cle": "graves", "niveau": "danger" if g <= 2 else "warn", "code": "graves",
+                               "params": {"n": n, "g": g, "nom": GRAVITES[g],
+                                          "hotes": ", ".join(x[0] for x in lignes[:5]) + (" …" if len(lignes) > 5 else "")}})
+        h = r["alerte_muette_heures"]
+        if h > 0:
+            for hote, ip, dernier in con.execute("SELECT hote, ip_source, dernier FROM sources WHERE dernier < ? AND "
+                                                  "dernier >= ?", (now - h * 3600, now - 7 * 86400)).fetchall():
+                sortie.append({"cle": f"muette:{hote}:{ip}", "niveau": "warn", "code": "muette",
+                               "params": {"hote": hote, "ip": ip, "h": int((now - dernier) // 3600)}})
+    finally:
+        con.close()
+    rej = app.state.reception.rejetes
+    if rej:
+        sortie.append({"cle": "rejetes", "niveau": "warn", "code": "rejetes", "params": {"n": rej}})
+    return sortie
+
+
+def _rapport(lang: str) -> tuple[str, str]:
+    con = app.state.base.lecteur()
+    try:
+        jour = time.time() - 86400
+        par_g = dict(con.execute("SELECT gravite, COUNT(*) FROM messages WHERE recu >= ? GROUP BY gravite", (jour,)).fetchall())
+        hotes = con.execute("SELECT hote, COUNT(*) n FROM messages WHERE recu >= ? GROUP BY hote ORDER BY n DESC "
+                            "LIMIT 10", (jour,)).fetchall()
+        nsrc = con.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
+    finally:
+        con.close()
+    en = lang == "en"
+    total = sum(par_g.values())
+    li = [("Messages received in the last 24 h" if en else "Messages reçus ces dernières 24 h") + f" : {total}",
+          ("Sources" if en else "Sources") + f" : {nsrc}", "",
+          ("By severity" if en else "Par gravité") + " :"]
+    li += [f"  {n} {GRAVITES[n]} : {par_g.get(n, 0)}" for n in range(8)]
+    li += ["", ("Top hosts" if en else "Hôtes les plus bavards") + " :"] + [f"  {h} : {n}" for h, n in hotes]
+    probs = socle.alertes.problemes()
+    li += ["", ("Open problems" if en else "Problèmes en cours") + f" : {len(probs)}"]
+    li += [f"  - {p['titre_en' if en else 'titre_fr']}" for p in probs]
+    return ("Daily report" if en else "Rapport du jour"), "\n".join(li) + "\n"
+
+
+socle.alertes.verifier = _problemes
+socle.alertes.rapport_texte = _rapport
 
 
 # --- paramètres communs ---
@@ -181,180 +247,19 @@ async def lire(sql: str, p: list) -> list:
     return await asyncio.to_thread(_executer, sql, p)
 
 
-
-
 # --- routes ---
-@app.get("/api/sante")
+@route("GET", "/api/v1/health", "/api/sante")
 async def sante():
     r = app.state.reception
     return {"ok": True, "version": VERSION, "demarre": iso(app.state.demarre), "recus": r.recus,
             "rejetes": r.rejetes, "ecoute": r.ecoute, "tampon_udp": r.tampon_udp}
 
 
-@app.get("/api/moi")
-async def moi(request: Request):
-    return request.state.identite.dict()
-
-
-# --- à propos, mises à jour ---
-@app.get("/api/a-propos")
-async def a_propos():
-    return {**app.state.maj.a_propos(), "maj": app.state.maj.resume()}
-
-
-@app.get("/api/maj")
-async def maj():
-    return app.state.maj.resume()
-
-
-@app.post("/api/maj/verifier")
-async def maj_verifier():
-    return await app.state.maj.verifier()
-
-
-# --- accès : connexion, premier démarrage, Keycloak, Active Directory ---
-def _ip(request: Request) -> str:
-    return request.client.host if request.client else "?"
-
-
-async def _corps(request: Request) -> dict:
-    try:
-        c = await request.json()
-    except Exception:
-        raise HTTPException(400, "corps JSON attendu")
-    if not isinstance(c, dict):
-        raise HTTPException(400, "objet JSON attendu")
-    return c
-
-
-async def _acces(f, *a):
-    try:
-        return await asyncio.to_thread(f, *a)
-    except Refus as e:
-        raise HTTPException(e.code, e.message)
-
-
-def _session(ident) -> JSONResponse:
-    return JSONResponse({"ok": True, **ident.dict()})
-
-
-@app.get("/api/acces/etat")
-async def acces_etat(request: Request):
-    ident, _ = await asyncio.to_thread(app.state.acces.identifier, request.headers, request.cookies)
-    return {**await asyncio.to_thread(app.state.acces.etat), "connecte": ident.dict() if ident else None,
-            "langue": langue()}
-
-
-@app.post("/api/acces/connexion")
-async def acces_connexion(request: Request):
-    c = await _corps(request)
-    ident = await _acces(app.state.acces.connexion, str(c.get("utilisateur", "")), str(c.get("mot_de_passe", "")),
-                         str(c.get("totp", "")), _ip(request))
-    rep = _session(ident)
-    poser_cookie(rep, request, app.state.acces.cookie_session(ident))
-    return rep
-
-
-@app.post("/api/acces/deconnexion")
-async def acces_deconnexion(request: Request):
-    ident, _ = await asyncio.to_thread(app.state.acces.identifier, request.headers, request.cookies)
-    cfg = app.state.acces.oidc_cfg()
-    base = app.state.acces.base_publique(cfg, request.headers, str(request.url))
-    vers = await asyncio.to_thread(app.state.acces.oidc_deconnexion, base) if ident and ident.source == "oidc" \
-        else base + "/"
-    rep = JSONResponse({"ok": True, "redirection": vers})
-    rep.delete_cookie(COOKIE, path="/")
-    return rep
-
-
-@app.post("/api/acces/installation/debut")
-async def installation_debut(request: Request):
-    c = await _corps(request)
-    ident, _ = await asyncio.to_thread(app.state.acces.identifier, request.headers, request.cookies)
-    return await _acces(app.state.acces.installation_debut, str(c.get("code", "")),
-                        bool(ident and ident.role == "admin"), _ip(request))
-
-
-@app.post("/api/acces/installation/fin")
-async def installation_fin(request: Request):
-    c = await _corps(request)
-    deja, _ = await asyncio.to_thread(app.state.acces.identifier, request.headers, request.cookies)
-    ident = await _acces(app.state.acces.installation_fin, str(c.get("jeton", "")), str(c.get("utilisateur", "")),
-                         str(c.get("mot_de_passe", "")), str(c.get("totp", "")))
-    rep = _session(ident)
-    if not deja:
-        poser_cookie(rep, request, app.state.acces.cookie_session(ident))
-    return rep
-
-
-@app.get("/auth/oidc")
-async def auth_oidc(request: Request, suivant: str = "/"):
-    base = app.state.acces.base_publique(app.state.acces.oidc_cfg(), request.headers, str(request.url))
-    return RedirectResponse(await _acces(app.state.acces.oidc_url, base, suivant), status_code=302)
-
-
-@app.get("/auth/callback")
-async def auth_callback(request: Request, code: str = "", state: str = "", error: str = ""):
-    if error:
-        return RedirectResponse("/?" + urllib.parse.urlencode({"erreur": traduire(f"Keycloak : {error[:200]}", langue())}),
-                                status_code=302)
-    base = app.state.acces.base_publique(app.state.acces.oidc_cfg(), request.headers, str(request.url))
-    try:
-        ident, suivant = await asyncio.to_thread(app.state.acces.oidc_retour, base, code, state, _ip(request))
-    except Refus as e:      # retour navigateur : la page de connexion affiche le motif
-        return RedirectResponse("/?" + urllib.parse.urlencode({"erreur": traduire(e.message, langue())}), status_code=302)
-    rep = RedirectResponse(suivant, status_code=302)
-    poser_cookie(rep, request, app.state.acces.cookie_session(ident))
-    return rep
-
-
-@app.get("/api/acces/config")
-async def acces_config():
-    return await asyncio.to_thread(app.state.acces.config_publique)
-
-
-@app.put("/api/acces/oidc")
-async def acces_oidc(request: Request):
-    c = await _corps(request)
-    await _acces(app.state.acces.poser_oidc, c)
-    log.info("accès Keycloak modifié par %s", request.state.identite.utilisateur)
-    return await asyncio.to_thread(app.state.acces.config_publique)
-
-
-@app.put("/api/acces/ad")
-async def acces_ad(request: Request):
-    c = await _corps(request)
-    await _acces(app.state.acces.poser_ad, c)
-    log.info("accès Active Directory modifié par %s", request.state.identite.utilisateur)
-    return await asyncio.to_thread(app.state.acces.config_publique)
-
-
-@app.post("/api/acces/oidc/tester")
-async def acces_oidc_tester():
-    return await _acces(app.state.acces.oidc_tester)
-
-
-@app.post("/api/acces/ad/tester")
-async def acces_ad_tester(request: Request):
-    c = await _corps(request)
-    u = c.get("utilisateur") or None
-    return await _acces(app.state.acces.ad_tester, str(u) if u else None, str(c.get("mot_de_passe", "")))
-
-
-@app.delete("/api/acces/locaux/{utilisateur}")
-async def acces_supprimer_local(utilisateur: str, request: Request):
-    acc = app.state.acces
-    if acc.comptes_locaux() == [utilisateur] and not (acc.etat()["oidc"] or acc.etat()["ad"] or acc.etat()["passerelle"]):
-        raise HTTPException(409, "dernier moyen d'accès : activer Keycloak ou l'AD avant de supprimer ce compte")
-    await _acces(acc.supprimer_local, utilisateur)
-    log.info("compte local %s supprimé par %s", utilisateur, request.state.identite.utilisateur)
-    return await asyncio.to_thread(acc.config_publique)
-
-
-@app.get("/api/messages")
-async def messages(q: str | None = Query(None, max_length=500), hote: list[str] = Query([]), appli: list[str] = Query([]), ip: str | None = None,
-                   gravite_max: int | None = None, facilite: list[str] = Query([]), depuis: str | None = None,
-                   jusqua: str | None = None, avant_id: int | None = None, limite: int = Query(200, ge=1, le=1000)):
+@route("GET", "/api/v1/messages", "/api/messages")
+async def messages(q: str | None = Query(None, max_length=500), hote: list[str] = Query([]), appli: list[str] = Query([]),
+                   ip: str | None = None, gravite_max: int | None = None, facilite: list[str] = Query([]),
+                   depuis: str | None = None, jusqua: str | None = None, avant_id: int | None = None,
+                   limite: int = Query(200, ge=1, le=1000)):
     w, p = filtres(q, hote, appli, ip, gravite_max, facilite, depuis, jusqua).sql()
     if avant_id is not None:
         w += " AND m.id < ?"
@@ -365,7 +270,7 @@ async def messages(q: str | None = Query(None, max_length=500), hote: list[str] 
     return {"messages": msgs, "suivant_avant_id": msgs[-1]["id"] if plus and msgs else None}
 
 
-@app.get("/api/messages/{mid}")
+@route("GET", "/api/v1/messages/{mid}", "/api/messages/{mid}")
 async def message(mid: int):
     r = await lire(f"SELECT {COLONNES}, brut FROM messages m WHERE id = ?", [mid])
     if not r:
@@ -373,9 +278,10 @@ async def message(mid: int):
     return ligne_vers_dict(r[0])
 
 
-@app.get("/api/direct")
-async def direct(request: Request, q: str | None = Query(None, max_length=500), hote: list[str] = Query([]), appli: list[str] = Query([]),
-                 ip: str | None = None, gravite_max: int | None = None, facilite: list[str] = Query([])):
+@route("GET", "/api/v1/live", "/api/direct")
+async def direct(request: Request, q: str | None = Query(None, max_length=500), hote: list[str] = Query([]),
+                 appli: list[str] = Query([]), ip: str | None = None, gravite_max: int | None = None,
+                 facilite: list[str] = Query([])):
     f = filtres(q, hote, appli, ip, gravite_max, facilite, None, None)
     file: asyncio.Queue = asyncio.Queue(maxsize=5000)
     recep = app.state.reception
@@ -393,8 +299,7 @@ async def direct(request: Request, q: str | None = Query(None, max_length=500), 
                     yield ": ping\n\n"
                     continue
                 if f.accepte(m):
-                    d = dict(m)
-                    yield f"event: message\ndata: {json.dumps(ligne_vers_dict(d), ensure_ascii=False)}\n\n"
+                    yield f"event: message\ndata: {json.dumps(ligne_vers_dict(dict(m)), ensure_ascii=False)}\n\n"
         finally:
             recep.abonnes.discard(file)
 
@@ -402,10 +307,10 @@ async def direct(request: Request, q: str | None = Query(None, max_length=500), 
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-@app.get("/api/stats")
-async def stats(q: str | None = Query(None, max_length=500), hote: list[str] = Query([]), appli: list[str] = Query([]), ip: str | None = None,
-                gravite_max: int | None = None, facilite: list[str] = Query([]), depuis: str | None = None,
-                jusqua: str | None = None):
+@route("GET", "/api/v1/stats", "/api/stats")
+async def stats(q: str | None = Query(None, max_length=500), hote: list[str] = Query([]), appli: list[str] = Query([]),
+                ip: str | None = None, gravite_max: int | None = None, facilite: list[str] = Query([]),
+                depuis: str | None = None, jusqua: str | None = None):
     f = filtres(q, hote, appli, ip, gravite_max, facilite, depuis, jusqua)
     maintenant = time.time()
     f.jusqua = f.jusqua if f.jusqua is not None else maintenant
@@ -437,7 +342,7 @@ async def stats(q: str | None = Query(None, max_length=500), hote: list[str] = Q
             "debit_minute": round(cinq / 5, 1)}
 
 
-@app.get("/api/sources")
+@route("GET", "/api/v1/sources", "/api/sources")
 async def sources():
     jour = time.time() - 86400
     lignes = await lire(
@@ -459,45 +364,44 @@ def _reglages_sync() -> dict:
     finally:
         con.close()
     taille = sum(f.stat().st_size for f in b.chemin.parent.glob(b.chemin.name + "*") if f.is_file())
-    return {"retention_jours": int(b.reglage("retention_jours", str(RETENTION_DEFAUT))), "nb_messages": nb,
-            "taille_base_octets": taille, "plus_ancien": iso(vieux),
+    return {**reglages_kyslog(), "nb_messages": nb, "taille_base_octets": taille, "plus_ancien": iso(vieux),
             "ecoute": {"udp": int(PORT_PUBLIE) if app.state.reception.ecoute["udp"] else None,
                        "tcp": int(PORT_PUBLIE) if app.state.reception.ecoute["tcp"] else None},
-            "version": VERSION, "adresse_annoncee": ADRESSE or None, "langue": langue()}
+            "version": VERSION, "adresse_annoncee": ADRESSE or None}
 
 
-@app.get("/api/reglages")
+@route("GET", "/api/v1/settings", "/api/reglages")
 async def reglages():
     return await asyncio.to_thread(_reglages_sync)
 
 
-@app.put("/api/reglages")
+@route("PUT", "/api/v1/settings", "/api/reglages")
 async def poser_reglages(request: Request):
     try:
         corps = await request.json()
     except Exception:
         corps = None
-    if not isinstance(corps, dict) or not ({"retention_jours", "langue"} & corps.keys()):
-        raise HTTPException(400, "corps JSON {retention_jours: entier, langue: fr|en} attendu")
-    jours = corps.get("retention_jours")
-    if jours is not None and (not isinstance(jours, int) or isinstance(jours, bool) or not 1 <= jours <= 3650):
-        raise HTTPException(422, "retention_jours : entier de 1 à 3650")
-    if "langue" in corps and corps["langue"] not in LANGUES:
-        raise HTTPException(422, "langue : fr ou en")
-    if "langue" in corps:
-        app.state.base.poser_reglage("langue", corps["langue"])
-        log.info("langue passée à %s par %s", corps["langue"], request.state.identite.utilisateur)
-    if jours is not None:
-        app.state.base.poser_reglage("retention_jours", str(jours))
-        log.info("rétention passée à %d jours par %s", jours, request.state.identite.utilisateur)
-        await asyncio.to_thread(app.state.base.purger, time.time() - jours * 86400)
+    cles = {"retention_jours", "alerte_gravite_max", "alerte_muette_heures"}
+    if not isinstance(corps, dict) or not ((cles | {"langue"}) & corps.keys()):
+        raise HTTPException(400, "corps JSON {retention_jours, alerte_gravite_max, alerte_muette_heures : entiers} attendu")
+    avant = reglages_kyslog()
+    apres = await asyncio.to_thread(poser_reglages_kyslog, {k: v for k, v in corps.items() if k in cles})
+    ident = request.state.identite
+    changes = {k: [avant[k], apres[k]] for k in cles if avant[k] != apres[k]}
+    if changes:
+        socle.audit.ecrire(ident.utilisateur, ident.methode, "config.settings", "settings", changes, "ok",
+                           request.client.host if request.client else "")
+    if "retention_jours" in changes:
+        log.info("rétention passée à %d jours par %s", apres["retention_jours"], ident.utilisateur)
+        await asyncio.to_thread(app.state.base.purger, time.time() - apres["retention_jours"] * 86400)
     return await asyncio.to_thread(_reglages_sync)
 
 
-@app.get("/api/export.csv")
-async def export(q: str | None = Query(None, max_length=500), hote: list[str] = Query([]), appli: list[str] = Query([]), ip: str | None = None,
-                 gravite_max: int | None = None, facilite: list[str] = Query([]), depuis: str | None = None,
-                 jusqua: str | None = None, avant_id: int | None = None, limite: int = Query(10000, ge=1, le=100000)):
+@route("GET", "/api/v1/export.csv", "/api/export.csv")
+async def export(q: str | None = Query(None, max_length=500), hote: list[str] = Query([]), appli: list[str] = Query([]),
+                 ip: str | None = None, gravite_max: int | None = None, facilite: list[str] = Query([]),
+                 depuis: str | None = None, jusqua: str | None = None, avant_id: int | None = None,
+                 limite: int = Query(10000, ge=1, le=100000)):
     w, p = filtres(q, hote, appli, ip, gravite_max, facilite, depuis, jusqua).sql()
     if avant_id is not None:
         w += " AND m.id < ?"

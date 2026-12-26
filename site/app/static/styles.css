@@ -587,13 +587,5 @@ body.mode-plein #topbar, body.mode-plein #shell, body.mode-plein #bandeau { disp
 :lang(fr) .ap-slogan { quotes: "\00AB\00A0" "\00A0\00BB"; }
 .ap-slogan-detail { display: block; margin-top: 2px; font-size: 12px; color: var(--text-2); }
 
-/* ---------------------------------------------------------------- écran Ports (schémas générés : variables --ps-*) */
-.ports-ecran { --ps-bg: var(--surface); --ps-fg: var(--text); --ps-fg2: var(--text-2); --ps-bx: var(--surface-3); --ps-bd: #8fa3b0;
-  --ps-zone: var(--surface-2); --ps-zbd: #8fa3b0; --ps-tcp: #62b6dd; --ps-udp: #f0a03c; --ps-autre: #b9a2f5; --ps-pill: var(--surface); }
-:root[data-theme="clair"] .ports-ecran { --ps-bx: #f2f6f9; --ps-bd: #4f6272; --ps-zone: #f7f9fb; --ps-zbd: #7a8a97;
-  --ps-tcp: #0b5fae; --ps-udp: #b34f00; --ps-autre: #6a3fb5; }
-.ports-intro { max-width: 980px; color: var(--text-2); margin: 0 0 16px; }
-.ports-schema { overflow-x: auto; }
-.ports-schema svg { display: block; max-width: none; }
-.ports-notes { margin: 0; padding-left: 18px; color: var(--text-2); }
-.tbl-ports td { vertical-align: top; }
+/* ---------------------------------------------------------------- écran Ports (composant commun ports-view.js, CSS dans ports-data.js) */
+.ports-ecran .psv { max-width: 100%; }

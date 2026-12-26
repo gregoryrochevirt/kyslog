@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.2 — 2026-12-26
+
+Ports page redesigned with the shared Ports component used by every app of the suite.
+
+- Diagrams in a network-topology style: plain nodes with an icon (product logos where available, Simple Icons, CC0),
+  thin links, a "443/TCP" badge on every link (arrow = who opens the connection; TCP solid, UDP dashed, dashed badge
+  = optional), one tab per deployment. The "behind a reverse proxy" diagram now fits a laptop screen.
+- Flow table reduced to three columns: Source → Destination | Port | Protocol, with an "optional" badge, a short note
+  only where needed, and a *Copy* button. Direction, service, encryption, default and where-to-change columns removed.
+- Firewall command examples (nftables, iptables) removed from the UI and the docs.
+- One source for the diagrams, the table, the docs and the UI: `tools/docs/ports_data.py`; the UI screen uses the
+  shared `ports-view.js` and follows the app language and theme. No port changed.
+- About: trademark notice for the names and logos shown on the Ports page.
+
 ## 1.5.1 — 2026-12-26
 
 Fix in the common administration module (`site/app/socle/`, `site/app/static/socle/`), shared by the other apps.

@@ -13,7 +13,7 @@ let LANGUE = (window.kyLangue && window.kyLangue.actuelle()) || 'en';
 const I18N = {};
 
 I18N.fr = {
-  "apropos.desc": "Serveur syslog : réception UDP/TCP, recherche plein texte, suivi en direct et rétention automatique.",
+  "apropos.desc": "Serveur syslog : réception UDP/TCP, recherche plein texte, suivi en direct et rétention automatique. Les noms et logos cités (page Ports) sont des marques de leurs propriétaires respectifs ; logos Simple Icons, CC0.",
   "reglages.alertes": "Règles d'alerte",
   "reglages.al_gravite": "Alerter sur les messages de gravité ≤",
   "reglages.al_gravite_jamais": "jamais",
@@ -259,7 +259,7 @@ I18N.fr = {
 };
 
 I18N.en = {
-  "apropos.desc": "Syslog server: UDP/TCP reception, full-text search, live tail and automatic retention.",
+  "apropos.desc": "Syslog server: UDP/TCP reception, full-text search, live tail and automatic retention. Names and logos shown (Ports page) are trademarks of their respective owners; logos from Simple Icons, CC0.",
   "reglages.alertes": "Alert rules",
   "reglages.al_gravite": "Alert on messages of severity ≤",
   "reglages.al_gravite_jamais": "never",

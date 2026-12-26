@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Génère la page Ports de kyslog à partir de tools/docs/ports_data.py :
 docs/images/ports-*-{fr,en}.svg, docs/ports.md, docs/ports.en.md, docs/ports.html et le module de l'interface
-site/app/static/ports-data.js (page Administration › Ports).
+site/app/static/ports-data.js (page Administration › Ports, affichée par le composant commun ports-view.js).
 
 Usage : python3 tools/docs/schema-ports.py
 """

@@ -1,62 +1,43 @@
 # kyslog — Ports and network flows
 
-kyslog receives syslog over UDP and TCP (port 514 published on the host, 5514 inside the non-root container) and serves its UI over HTTP on 8080: put a TLS reverse proxy in front. Its outbound connections are all optional: OIDC provider, AD domain controllers, alert mail server (and Microsoft for OAuth 2.0) and the update source (GitHub by default). kyslog does not offer syslog over TLS (6514).
+kyslog receives syslog over UDP and TCP on 514 and serves its UI over HTTP on 8080 (put a TLS reverse proxy in front). All its outbound connections are optional. No syslog over TLS (6514).
 
-## Flow table
+### Behind a TLS reverse proxy with SSO
 
-| Source | Destination | Port | Protocol | Direction | Service | Required | Encrypted | Default | Where to change it |
-|---|---|---|---|---|---|---|---|---|---|
-| Devices (switches, ESXi, firewalls…) | kyslog host | 514 | UDP | inbound | syslog RFC 3164 / 5424 | yes | no | 514 host → 5514 container | .env: KYSLOG_PORT_SYSLOG (host); KYSLOG_PORT_UDP (container, 0 = off) |
-| Devices | kyslog host | 514 | TCP | inbound | syslog TCP (RFC 6587, LF or octet counting) | optional (or UDP) | no | 514 host → 5514 container | .env: KYSLOG_PORT_SYSLOG; KYSLOG_PORT_TCP (0 = off) |
-| Browser | Reverse proxy | 443 | TCP | inbound | web UI over HTTPS | recommended | yes (proxy TLS) | 443 | reverse proxy configuration |
-| Reverse proxy (or LAN browser) | kyslog container | 8080 | TCP | inbound | UI + API (HTTP, live SSE stream) | yes | no (plain HTTP) | 8080 | .env: KYSLOG_PORT_HTTP and KYSLOG_ECOUTE_HTTP (address) |
-| Browser | OIDC provider (Keycloak…) | 443 | TCP | outbound | OIDC sign-in (redirect) | optional | yes | issuer URL | Administration › Access & security › Keycloak |
-| kyslog container | OIDC provider | 443 | TCP | outbound | discovery, token, JWKS keys | optional | yes | issuer URL | Administration › Access & security › Keycloak |
-| kyslog container | AD domain controllers | 636 | TCP | outbound | LDAPS | optional | yes | ldaps://…:636 | Administration › Access & security › Active Directory (servers) |
-| kyslog container | AD domain controllers | 389 | TCP | outbound | LDAP (optional StartTLS) | optional | only with StartTLS | ldap://…:389 | Administration › Access & security › Active Directory |
-| kyslog container | api.github.com | 443 | TCP | outbound | update check (every 6 h) | optional | yes | on | Administration › Updates › Source (GitHub, GitLab, HTTP server, none) |
-| kyslog container | SMTP server (relay, Gmail, Microsoft 365) | 587 / 465 / 25 | TCP | outbound | alert e-mails and daily report | optional | STARTTLS (587), TLS (465), per setting (25) | off | Administration › Alerts › Sending server |
-| kyslog container | login.microsoftonline.com | 443 | TCP | outbound | OAuth 2.0 (device code, SMTP.Send token) | Microsoft 365 / Outlook.com only | yes | off | Administration › Alerts › OAuth 2.0 |
-| Docker host | ghcr.io | 443 | TCP | outbound | image download (docker compose pull) | at install / update | yes | ghcr.io | KYSLOG_VERSION, or build from source |
+Recommended: syslog straight to the host, UI through the proxy.
 
-### Notes
+![Behind a TLS reverse proxy with SSO](images/ports-proxy-sso-en.svg)
 
-- The container listens on 5514 (non-root, no capabilities); Docker publishes 514 → 5514.
-- Behind an SSO reverse proxy, bind 8080 to the proxy-facing address (KYSLOG_ECOUTE_HTTP): without the KYSLOG_CLE_PASSERELLE secret header, kyslog asks for its own sign-in.
-- Local accounts (optional TOTP) make no network connection.
-
-## Deployment diagrams
-
-### Container behind a TLS reverse proxy with SSO
-
-Recommended deployment: syslog straight to the host, UI through the proxy.
-
-![Container behind a TLS reverse proxy with SSO](images/ports-proxy-sso-en.svg)
-
-### Standalone container on the local network
+### Standalone on the local network
 
 No proxy: UI over HTTP on 8080, local accounts (TOTP recommended). LAN only.
 
-![Standalone container on the local network](images/ports-lan-en.svg)
+![Standalone on the local network](images/ports-lan-en.svg)
 
-## Firewall rules (appendix)
+_TCP ━━ · UDP ╍╍ · Other (serial, Bluetooth, local…) ┈┈ — the arrow starts from who opens the connection ; dashed badge: optional._
 
-### Linux host, nftables (inbound)
+## Flows
 
-```sh
-# syslog from the device network, UI from the proxy only
-nft add rule inet filter input ip saddr 192.0.2.0/24 udp dport 514 accept
-nft add rule inet filter input ip saddr 192.0.2.0/24 tcp dport 514 accept
-nft add rule inet filter input ip saddr 198.51.100.10 tcp dport 8080 accept
-# Docker publishes ports before the input chain: also filter in DOCKER-USER
-iptables -I DOCKER-USER -p tcp --dport 8080 ! -s 198.51.100.10 -j DROP
-```
+| Source → Destination | Port | Protocol |
+|---|---|---|
+| Devices → kyslog host — 514 on the host → 5514 in the container | 514 | UDP |
+| Devices → kyslog host _(optional)_ — instead of or along with UDP (RFC 6587) | 514 | TCP |
+| Browser → Reverse proxy _(optional)_ — recommended (proxy TLS) | 443 | TCP |
+| Reverse proxy (or LAN browser) → kyslog container — plain HTTP: restrict to the proxy address | 8080 | TCP |
+| Browser → OIDC provider _(optional)_ | 443 | TCP |
+| kyslog container → OIDC provider _(optional)_ | 443 | TCP |
+| kyslog container → AD domain controllers _(optional)_ | 636 | TCP |
+| kyslog container → AD domain controllers _(optional)_ — optional StartTLS | 389 | TCP |
+| kyslog container → api.github.com _(optional)_ — update check (every 6 h) | 443 | TCP |
+| kyslog container → SMTP server _(optional)_ — alert e-mails | 587 / 465 / 25 | TCP |
+| kyslog container → login.microsoftonline.com _(optional)_ — SMTP OAuth 2.0, Microsoft 365 / Outlook.com only | 443 | TCP |
+| Docker host → ghcr.io _(optional)_ — at install and update time | 443 | TCP |
 
-### Outbound (optional)
+**Good to know**
 
-```sh
-# OIDC + GitHub + Microsoft OAuth (443/TCP), AD (636/TCP, or 389/TCP with StartTLS), SMTP (587/465/25)
-nft add rule inet filter output tcp dport { 443, 636, 389, 587, 465, 25 } accept
-```
+- Behind an SSO reverse proxy, without the KYSLOG_CLE_PASSERELLE secret header, kyslog asks for its own sign-in.
+- Local accounts (optional TOTP) make no network connection.
 
-_Page generated by tools/docs/schema-ports.py from tools/docs/ports_data.py._
+_Logos: Simple Icons (CC0). Names and logos shown are trademarks of their respective owners, used to identify the products._
+
+_Generated by tools/docs/schema-ports.py from tools/docs/ports_data.py._

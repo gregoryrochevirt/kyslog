@@ -140,24 +140,26 @@ prefer **TCP**: a raw UDP burst is limited by the host kernel buffer (`net.core.
 
 ## Network ports
 
-| From → to | Port | Protocol | Direction | Required | Encrypted |
-|---|---|---|---|---|---|
-| devices → kyslog host (syslog) | 514 (→ 5514 in the container) | UDP | inbound | yes (UDP or TCP) | no |
-| devices → kyslog host (syslog) | 514 (→ 5514 in the container) | TCP | inbound | optional | no |
-| reverse proxy / LAN browser → kyslog (UI + API) | 8080 | TCP | inbound | yes | no (put TLS in front) |
-| browser → reverse proxy (UI) | 443 | TCP | inbound | recommended | yes |
-| kyslog → OIDC provider | 443 | TCP | outbound | optional | yes |
-| kyslog → AD domain controllers | 636 (LDAPS) / 389 (LDAP, StartTLS) | TCP | outbound | optional | yes / with StartTLS |
-| kyslog → api.github.com (update check) | 443 | TCP | outbound | optional (*Updates › Source*) | yes |
-| kyslog → SMTP server (alerts) | 587 / 465 / 25 | TCP | outbound | optional | STARTTLS / TLS |
-| kyslog → login.microsoftonline.com (OAuth 2.0 mail) | 443 | TCP | outbound | Microsoft 365 / Outlook.com only | yes |
-| Docker host → ghcr.io (image pull) | 443 | TCP | outbound | install / update | yes |
+| From → to | Port | Protocol |
+|---|---|---|
+| devices → kyslog host (syslog, → 5514 in the container) | 514 | UDP |
+| devices → kyslog host (syslog, optional) | 514 | TCP |
+| browser → reverse proxy (recommended) | 443 | TCP |
+| reverse proxy / LAN browser → kyslog (UI + API, plain HTTP) | 8080 | TCP |
+| browser, kyslog → OIDC provider (optional) | 443 | TCP |
+| kyslog → AD domain controllers (optional; StartTLS on 389) | 636 / 389 | TCP |
+| kyslog → api.github.com (update check, optional) | 443 | TCP |
+| kyslog → SMTP server (alerts, optional) | 587 / 465 / 25 | TCP |
+| kyslog → login.microsoftonline.com (Microsoft 365 mail OAuth 2.0, optional) | 443 | TCP |
+| Docker host → ghcr.io (image pull at install / update) | 443 | TCP |
 
-kyslog does not offer syslog over TLS (6514). Full table, deployment diagrams and ready-to-copy firewall rules:
+kyslog does not offer syslog over TLS (6514). Diagrams of each deployment and the same table:
 [`docs/ports.en.md`](docs/ports.en.md) (French: [`docs/ports.md`](docs/ports.md), standalone page
-[`docs/ports.html`](docs/ports.html)); the same page is in the UI under **Administration › Ports**.
+[`docs/ports.html`](docs/ports.html)); the same page is in the UI under **Administration › Ports**, with a *Copy*
+button for the firewall team. Everything is generated from a single source, `tools/docs/ports_data.py`, by
+`tools/docs/schema-ports.py` (shared Ports component: `ports_schema.py`, `ports-view.js`).
 
-![Container behind a TLS reverse proxy with SSO](docs/images/ports-proxy-sso-en.svg)
+![Behind a TLS reverse proxy with SSO](docs/images/ports-proxy-sso-en.svg)
 
 ## Development
 
